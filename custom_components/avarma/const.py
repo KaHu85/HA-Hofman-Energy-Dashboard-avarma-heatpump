@@ -108,3 +108,14 @@ FAULT_BITS = (
 DRV = {0: "IPM-Fehler", 1: "Kompressor-Treiberfehler", 2: "Kompressor-Überstrom", 5: "IPM-Übertemperatur", 6: "PFC-Fehler",
        7: "DC-Überspannung", 8: "DC-Unterspannung", 9: "AC-Spannung außerhalb", 10: "AC-Überstrom",
        15: "Kommunikation Hauptplatine"}
+
+# Eigene Zähler statt der WP-Werte (Optionen → Schritt „Zähler“)
+QUELLE_WP, QUELLE_EXT = "wp", "extern"
+CONF_STROM_QUELLE = "strom_quelle"      # womit gerechnet wird: Werte der WP oder eigener Zähler
+CONF_STROM_ZAEHLER = "strom_zaehler"    # Energie in kWh/Wh (Zählerstand, z. B. Shelly EM, Modbus-/SML-Zähler)
+CONF_STROM_LEISTUNG = "strom_leistung"  # Leistung in W/kW (optional, sonst U × I der WP)
+CONF_STROM_AMPERE = "strom_ampere"      # Strom in A (optional, ersetzt „Kompressor Strom“ im Dashboard)
+CONF_WAERME_QUELLE = "waerme_quelle"
+CONF_WAERME_ZAEHLER = "waerme_zaehler"  # Wärmemengenzähler in kWh/Wh/MWh
+CONF_WAERME_LEISTUNG = "waerme_leistung"  # Wärmeleistung in W/kW (optional, sonst Durchfluss × Spreizung)
+CONF_VERGLEICH = "wp_vergleich"         # in den Graphen zusätzlich die Werte der WP zeigen

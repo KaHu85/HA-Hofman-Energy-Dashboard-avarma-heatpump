@@ -468,7 +468,9 @@ rg_ctrl = {"type": "entities", "title": "Eigene Regelung", "visibility": RG_ON, 
            "entities": ["switch.wp_eigene_regelung", "number.wp_regelung_raum_soll", "number.wp_regelung_max_verschiebung", "sensor.wp_raumtemperatur_mittel",
                         "sensor.wp_aussentemperatur_regelung", "sensor.wp_aussentemperatur", "sensor.wp_prognose_minimum_24h",
                         "sensor.wp_p09_heizkurve_verschiebung", "sensor.wp_p08_heizkurve_max_vorlauf",
-                        {"entity": "switch.wp_heizkurve_lernen_p08", "name": "Heizkurve lernen (P08, einmal am Tag)"}]}
+                        {"entity": "switch.wp_heizkurve_lernen_p08", "name": "Heizkurve lernen (P08, einmal am Tag)"},
+                        {"entity": "switch.wp_nachtabsenkung_ausgleichen", "name": "Nachtabsenkung ausgleichen (Nachtmodus: +2 K)"},
+                        {"entity": "binary_sensor.wp_nachtmodus_wirksam", "name": "Nachtmodus wirksam"}]}
 def _fein_name(k):
     import importlib.util, pathlib
     spec = importlib.util.spec_from_file_location("rg", pathlib.Path(__file__).parent.parent / "custom_components/avarma/regelung.py")

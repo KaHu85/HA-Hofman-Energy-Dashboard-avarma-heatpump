@@ -50,11 +50,28 @@
           "outdoor_sensor": "Eigener Außenfühler (optional) – statt des WP-Fühlers für eigene Regelung und Heizwärmebedarf",
           "room_sensors": "Raumfühler für die eigene Regelung (einer oder mehrere, gerechnet wird mit dem Mittelwert)",
           "weather_entity": "Wetter mit Stundenprognose (optional) – für den Prognose-Baustein der Regelung und das Vorladen vor Frost"
+        },
+        "sections": {
+          "zaehler": {
+            "name": "Eigene Zähler (Strom, Wärmemenge)",
+            "description": "Ohne eigene Zähler rechnet die Integration mit den Werten der Wärmepumpe (Stromzähler der WP, Wärme aus Durchfluss × Spreizung). Mit einem eigenen Zähler (z. B. Shelly EM, geeichter Zähler über Modbus oder Infrarot-Lesekopf, Wärmemengenzähler) rechnen alle Seiten, COP, JAZ, PV-Anteil und Einsparungen mit diesem. Beim Umstellen übernimmt er die bisherigen Werte von heute, Monat und Jahr der WP und zählt ab dann selbst weiter.",
+            "data": {
+              "strom_quelle": "Strom: rechnen mit",
+              "strom_zaehler": "Strom: eigener Zähler (Zählerstand in kWh oder Wh)",
+              "strom_leistung": "Strom: eigene Leistung (W, optional – sonst U × I der WP)",
+              "strom_ampere": "Strom: eigene Stromstärke (A, optional – ersetzt „Kompressor Strom“ im Dashboard)",
+              "waerme_quelle": "Wärme: rechnen mit",
+              "waerme_zaehler": "Wärme: Wärmemengenzähler (Zählerstand in kWh, Wh oder MWh)",
+              "waerme_leistung": "Wärme: Wärmeleistung des Zählers (W/kW, optional – sonst Durchfluss × Spreizung der WP)",
+              "wp_vergleich": "In den Graphen (Energie pro Tag, Leistung, Strom) zusätzlich die Werte der WP zeigen"
+            }
+          }
         }
       }
     },
     "error": {
-      "uz_code_noetig": "Die Übergangszeit ist eingeschaltet. Ohne Techniker-Code könnte sie die Normalwerte nicht zurückschreiben – bitte zuerst auf der Seite „Übergangszeit“ ausschalten (und warten, bis „Normalwerte – alle Werte passen“ steht)."
+      "uz_code_noetig": "Die Übergangszeit ist eingeschaltet. Ohne Techniker-Code könnte sie die Normalwerte nicht zurückschreiben – bitte zuerst auf der Seite „Übergangszeit“ ausschalten (und warten, bis „Normalwerte – alle Werte passen“ steht).",
+      "zaehler_noetig": "Eigene Zähler: Für „eigener Zähler“ bitte einen Zähler auswählen."
     }
   },
   "selector": {
@@ -62,6 +79,12 @@
       "options": {
         "rtuovertcp": "Modbus RTU over TCP (Gateway transparent)",
         "tcp": "Modbus TCP (Gateway setzt um)"
+      }
+    },
+    "quelle": {
+      "options": {
+        "wp": "Werte der Wärmepumpe",
+        "extern": "eigener Zähler"
       }
     }
   }

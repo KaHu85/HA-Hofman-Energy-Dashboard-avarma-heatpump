@@ -180,12 +180,17 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             return None
         return round(sum(s16(v) for v in vals) / 10, 1)
 
-    def energy_today(self, kind: str) -> float | None:
+    def energy_today(self, kind: str, wp: bool = False) -> float | None:
+        """Energie heute in kWh – aus dem gewählten eigenen Zähler (Optionen), sonst bzw. mit wp=True von der WP."""
+        if not wp and self.ext(kind):
+            return self._ext_val(kind, "heute")
         return self._esum(5120 if kind == "waerme" else 5254 if kind == "strom" else 5187, 24)
 
-    def energy_month_display(self, kind: str) -> float | None:
+    def energy_month_display(self, kind: str, wp: bool = False) -> float | None:
+        if not wp and self.ext(kind):
+            return self._ext_val(kind, "monat")
         # Die Tageswerte der WP enthalten nur abgeschlossene Tage -> heute (Stundenwerte) addieren
-        days, today = self._esum({"waerme": 5144, "strom": 5278, "ren": 5211}[kind], 31), self.energy_today(kind)
+        days, today = self._esum({"waerme": 5144, "strom": 5278, "ren": 5211}[kind], 31), self.energy_today(kind, True)
         return None if days is None or today is None else round(days + today, 1)
 
     def _week_from_days(self, d0: int, now: datetime) -> float:
@@ -194,7 +199,9 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         done = sum(s16(self.regs.get(d0 + d - 1) or 0) for d in range(first, now.day)) / 10
         return round(done + (self.energy_today("ren") or 0), 1)
 
-    def energy_year(self, kind: str) -> float | None:
+    def energy_year(self, kind: str, wp: bool = False) -> float | None:
+        if not wp and self.ext(kind):
+            return self._ext_val(kind, "jahr")
         m0, d0 = {"waerme": (5175, 5144), "strom": (5309, 5278), "ren": (5242, 5211)}[kind]
         months = [self.regs.get(m0 + i) for i in range(12)]
         days = self._esum(d0, 31)
@@ -202,7 +209,94 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             return None
         months = [s16(v) / 10 for v in months]
         cur = months[dt_util.now().month - 1]
-        return round(sum(months) - cur + max(cur, days) + (self.energy_today(kind) or 0), 1)
+        return round(sum(months) - cur + max(cur, days) + (self.energy_today(kind, True) or 0), 1)
+
+    # ------------------------------------------------------------ Eigene Zähler (Strom, Wärmemenge)
+    def ext_cfg(self, kind: str) -> dict[str, str | None] | None:
+        """Gewählter eigener Zähler für "strom" oder "waerme" (Energie, Leistung, Strom in A), sonst None."""
+        o = self.entry.options
+        if kind == "strom":
+            q, e, p, i = _const.CONF_STROM_QUELLE, _const.CONF_STROM_ZAEHLER, _const.CONF_STROM_LEISTUNG, _const.CONF_STROM_AMPERE
+        elif kind == "waerme":
+            q, e, p, i = _const.CONF_WAERME_QUELLE, _const.CONF_WAERME_ZAEHLER, _const.CONF_WAERME_LEISTUNG, None
+        else:
+            return None
+        if o.get(q) != _const.QUELLE_EXT or not o.get(e):
+            return None
+        return {"e": o[e], "p": o.get(p) or None, "i": (o.get(i) or None) if i else None}
+
+    def ext(self, kind: str) -> bool:
+        return self.ext_cfg(kind) is not None
+
+    @property
+    def vergleich(self) -> bool:
+        return bool(self.entry.options.get(_const.CONF_VERGLEICH))
+
+    def _ext_val(self, kind: str, field: str) -> float | None:
+        x = (self.acc.get("x") or {}).get(kind) or {}
+        v = x.get(field) if x.get("aktiv") else None
+        return None if v is None else round(v, 2)
+
+    def _ext_kwh(self, entity_id: str) -> float | None:
+        st = self.hass.states.get(entity_id)
+        try:
+            v = float(st.state)
+        except (AttributeError, TypeError, ValueError):
+            return None
+        unit = st.attributes.get("unit_of_measurement")
+        return v / 1000 if unit == "Wh" else v * 1000 if unit == "MWh" else v
+
+    def _track_ext(self, now: datetime) -> None:
+        """Eigene Zähler mitzählen: heute, Monat, Jahr (und je Monat für die Einsparungsseite).
+
+        Beim Umstellen übernimmt der Zähler die Werte der WP bis jetzt (Tag, Monat, Jahr laufen so ohne Sprung weiter).
+        Der Tag wechselt mit dem Tageszähler der WP (≈ 00:15), damit Wärme und Strom immer zum selben Tag gehören;
+        spätestens um 00:30.
+        """
+        xs = self.acc.setdefault("x", {})
+        wp_sum = None
+        a, b = self.energy_today("waerme", True), self.energy_today("strom", True)
+        if a is not None and b is not None:
+            wp_sum = a + b
+        day = period_key("day", now)
+        for kind in ("strom", "waerme"):
+            cfg = self.ext_cfg(kind)
+            x = xs.get(kind)
+            if cfg is None:
+                if x and x.get("aktiv"):
+                    x["aktiv"] = False  # zurück zu den Werten der WP; beim nächsten Umstellen neu übernehmen
+                continue
+            v = self._ext_kwh(cfg["e"])
+            if v is None:
+                continue
+            if not x or not x.get("aktiv") or x.get("entity") != cfg["e"]:
+                h, m, y = (self.energy_today(kind, True), self.energy_month_display(kind, True),
+                           self.energy_year(kind, True))
+                if h is None or m is None or y is None:
+                    continue  # erst wenn die WP-Zähler gelesen sind
+                xs[kind] = {"aktiv": True, "entity": cfg["e"], "last": v, "heute": h, "monat": m, "jahr": y,
+                            "tag": day, "monat_key": day[:7], "jahr_key": day[:4], "wp_sum": wp_sum,
+                            "seit": now.isoformat(timespec="minutes"), "monate": (x or {}).get("monate", {})}
+                continue
+            d = v - x["last"]
+            x["last"] = v
+            if 0 < d < 50:  # Zähler zurückgesetzt/getauscht oder Unsinn: nicht zählen
+                x["heute"] = round(x["heute"] + d, 4)
+                x["monat"] = round(x["monat"] + d, 4)
+                x["jahr"] = round(x["jahr"] + d, 4)
+                x.setdefault("monate", {})[x["monat_key"]] = round(x["monat"], 2)
+            if x["tag"] != day:
+                wp_reset = wp_sum is not None and x.get("wp_sum") is not None and wp_sum < x["wp_sum"] - 0.05
+                if wp_reset or now.hour > 0 or now.minute >= 30:
+                    x["tag"], x["heute"] = day, 0.0
+                    if x["monat_key"] != day[:7]:
+                        x["monat_key"], x["monat"] = day[:7], 0.0
+                    if x["jahr_key"] != day[:4]:
+                        x["jahr_key"], x["jahr"] = day[:4], 0.0
+                    for k in sorted(x.get("monate", {}))[:-36]:
+                        del x["monate"][k]
+            if wp_sum is not None:
+                x["wp_sum"] = wp_sum
 
     # ------------------------------------------------------------ Fehler
     def fault_list(self) -> list[str] | None:
@@ -312,10 +406,15 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                 ab_s.pop(0)
 
         # Wärme/Strom Woche, Monat, Jahr (aus "heute", das täglich auf 0 springt)
+        self._track_ext(now)
         for kind in ("waerme", "strom", "ren"):
             src = self.energy_today(kind)
             if src is None:
                 continue
+            quelle = "x" if self.ext(kind) else "wp"
+            if acc.get(f"e_{kind}_src", "wp") != quelle:  # Umstellen: kein Sprung in Woche/Monat/Jahr
+                acc[f"e_{kind}_src"] = quelle
+                acc.pop(f"e_{kind}_last", None)
             last = acc.get(f"e_{kind}_last")
             delta = 0.0 if last is None else (src - last if src >= last else src)
             acc[f"e_{kind}_last"] = src
@@ -331,8 +430,12 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                     acc[f"e_{k}_key"], acc[f"e_{k}"] = key, start
                 else:
                     acc[f"e_{k}"] = round(acc[f"e_{k}"] + delta, 2)
-            if kind == "strom":
-                acc["pf_m"] = round(acc.get("pf_m", 0.0) + delta, 3)
+        wp_s = self.energy_today("strom", True)  # Abgleich U × I immer mit dem Stromzähler der WP
+        if wp_s is not None:
+            pl = acc.get("pf_last", acc.get("e_strom_last") if acc.get("e_strom_src", "wp") == "wp" else None)
+            if pl is not None:
+                acc["pf_m"] = round(acc.get("pf_m", 0.0) + (wp_s - pl if wp_s >= pl else wp_s), 3)
+            acc["pf_last"] = wp_s
         self._track_power_factor(ts)
         self._track_grid(now, ts, running)
         self._track_ledger(now)
@@ -374,12 +477,27 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             return None
         return min(max(m / ui, 0.5), 1.0)
 
-    def electric_power(self) -> float | None:
-        """Elektrische Leistung der WP in W (Scheinleistung × Abgleichfaktor)."""
+    def electric_power(self, wp: bool = False) -> float | None:
+        """Elektrische Leistung der WP in W: eigener Leistungssensor (Optionen), sonst Scheinleistung × Abgleichfaktor."""
+        cfg = None if wp else self.ext_cfg("strom")
+        if cfg and cfg["p"]:
+            w = self._power_w(cfg["p"])
+            return None if w is None else round(max(w, 0.0))
         va = self.apparent_power()
         if va is None:
             return None
         return round(va * (self.power_factor or 1.0))
+
+    def thermal_kw(self, wp: bool = False) -> float | None:
+        """Wärmeleistung in kW: eigener Wärmemengenzähler (Optionen), sonst Durchfluss × Spreizung der WP."""
+        cfg = None if wp else self.ext_cfg("waerme")
+        if cfg and cfg["p"]:
+            w = self._power_w(cfg["p"])
+            return None if w is None else round(max(w, 0.0) / 1000, 2)
+        q, vl, rl = self.u(4368), self.s(4366), self.s(4365)
+        if q is None or vl is None or rl is None or -32768 in (vl, rl):
+            return None
+        return max(round((q / 10) * ((vl - rl) / 10) * 0.0698, 2), 0)
 
     def power_sources(self) -> dict[str, float] | None:
         """Aktuelle Leistung nach Herkunft (W), gleiche Reihenfolge wie beim Zählen: Netz, Akku, PV."""
@@ -399,9 +517,13 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         """
         led = self.acc.setdefault("ledger", {})
         for kind, m0 in (("w", 5175), ("s", 5309)):
+            name = "waerme" if kind == "w" else "strom"
+            xm = (((self.acc.get("x") or {}).get(name) or {}).get("monate") or {}) if self.ext(name) else {}
             for i in range(now.month):
                 if i == now.month - 1:
-                    v = self.energy_month_display("waerme" if kind == "w" else "strom")
+                    v = self.energy_month_display(name)
+                elif f"{now.year}-{i + 1:02d}" in xm:
+                    v = xm[f"{now.year}-{i + 1:02d}"]  # Monat mit eigenem Zähler gezählt
                 else:
                     raw = self.regs.get(m0 + i)
                     v = None if raw is None else s16(raw) / 10
@@ -425,6 +547,21 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         from .regelung import mean
 
         return mean([self._temp(e) for e in self.entry.options.get(CONF_ROOM_SENSORS) or []])
+
+    @property
+    def nacht(self) -> bool | None:
+        """Nachtmodus der WP gerade wirksam: P17 = 1 und die WP-Uhr steht im Fenster P15 (Start) bis P16 (Ende).
+
+        Ende gilt ausschließlich (P16 = 6 → bis 05:59). Ohne WP-Uhr zählt die HA-Zeit. None = unbekannt.
+        """
+        an, start, ende = self.s(addr(17)), self.s(addr(15)), self.s(addr(16))
+        if an is None:
+            return None
+        if an != 1 or start is None or ende is None or start == ende:
+            return False
+        t = self.u(_const.REG_CLOCK_TIME)
+        h = t // 256 if t is not None and 0 <= t // 256 <= 23 else dt_util.now().hour
+        return start <= h < ende if start < ende else (h >= start or h < ende)
 
     @property
     def rg(self) -> dict[str, Any]:
@@ -561,7 +698,8 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         room1h_min = min(warm) if warm and now_ts - buf[0][0] >= fein["warm_dauer"] * 60 - 600 else None
         t_wp, otc, p09 = self.s(4360), self.s(4389), self.p09()
         t_wp = None if t_wp is None else t_wp / 10
-        if t_wp is not None and otc is not None and p09 is not None and (not rg.get("pts") or now_ts - rg["pts"][-1][2] >= 3600):
+        if (t_wp is not None and otc is not None and p09 is not None and not self.nacht
+                and (not rg.get("pts") or now_ts - rg["pts"][-1][2] >= 3600)):
             pts = rg.setdefault("pts", [])
             pts.append([t_wp, round(otc / 10 - p09, 1), now_ts])
             del pts[:-300]
@@ -590,13 +728,28 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         tag, tag_jetzt, tag_mittel = (R.tagesgang(fc, now_ts, fein["tag_staerke"], fein["tag_max"], slope, room1h,
                                                   rg.get("soll", 22.0)) if rg.get("tag_on") else (0.0, None, None))
         self._tag_statistik(now_ts, now, t_wp)
+        # Nachtmodus der WP: erreicht der Vorlauf sein Soll nicht (gedrosselt), nicht weiter hochlernen (sonst ist P09
+        # morgens zu hoch). Defizit OTC − Vorlauf nur bei laufendem Kompressor, ohne Abtauung, Mittel 60 min.
+        nacht = bool(self.nacht)
+        vb = [b for b in rg.get("vl_buf", []) if now_ts - b[0] <= R.NACHT_VL_FENSTER]
+        vl_now, otc_now0, st_now = self.s(4366), self.s(4389), self.u(_const.REG_STATUS)
+        if (self.compressor_running and vl_now is not None and otc_now0 is not None
+                and not (st_now or 0) & (1 << 4) and self.u(REG_MODE) in (2, 3)):
+            vb.append([now_ts, round((otc_now0 - vl_now) / 10, 1)])
+        rg["vl_buf"] = vb
+        vl_defizit = round(R.mean([b[1] for b in vb]), 1) if vb else None
+        sperre = R.nacht_sperre(nacht, vl_defizit)
+        # Nachtabsenkung ausgleichen: die WP senkt im Nachtmodus ihr Soll fest um 2 K (gemessen 29.11.) → P09 so lange
+        # um denselben Betrag anheben; die Raum-Nachführung lernt in dieser Zeit nicht.
+        nacht_k = R.NACHT_AUSGLEICH if nacht and rg.get("nacht_ausgleich") else 0.0
         lern, lern_ts = R.clamp(rg.get("lern", 0.0), -grenze, grenze), rg.get("lern_ts", 0.0)
-        if rg.get("on"):
+        if rg.get("on") and not nacht_k:
             lern, lern_ts = R.lern_schritt(lern, room3h, room1h, rg.get("soll", 22.0), now_ts, lern_ts, grenze,
-                                             sonne + vor + prog, room1h_min, R.tag_fein(fein) if rg.get("tag_on") else fein)
+                                             sonne + vor + prog, room1h_min, R.tag_fein(fein) if rg.get("tag_on") else fein,
+                                             hoch_sperre=sperre)
             rg["lern"], rg["lern_ts"] = lern, lern_ts
         if (rg.get("on") and room is not None and t_wp is not None and p09 is not None and self.s(addr(19)) == 1
-                and self.u(REG_ON) == 1 and self.u(REG_MODE) in (2, 3)):
+                and self.u(REG_ON) == 1 and self.u(REG_MODE) in (2, 3) and not nacht):
             kp = [p for p in rg.get("kurve_pts", []) if now_ts - p[0] <= 7 * 86400]
             if not kp or now_ts - kp[-1][0] >= 3600:
                 kp.append([now_ts, t_wp, lern, tag])
@@ -607,8 +760,12 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             p08 = rg.get("p08", p08)
         grund = rg.get("base", p09 if p09 is not None else 0.0)
         target = R.ziel(grund, [lern, sonne, vor, prog, tag], grenze)
+        if nacht_k:  # außerhalb der Grenze ± max. Verschiebung, sonst fehlt der Ausgleich gerade bei großer Verschiebung
+            target = round(R.clamp(target + nacht_k, R.P09_MIN, R.P09_MAX), 1)
         info = {"raum_mittel": room, "raum_3h": room3h, "raum_1h": room1h, "raum_soll": rg.get("soll", 22.0), "aussen_wp": t_wp,
                 "aussen_extern": self.outdoor_ext, "steigung": slope, "prognose_min": t_min, "grundwert": grund,
+                "nacht": nacht, "nacht_vl_defizit": vl_defizit, "nacht_sperre": sperre,
+                "nacht_ausgleich": bool(rg.get("nacht_ausgleich")), "nacht_ausgleich_k": nacht_k,
                 "raum": lern, "sonne": sonne, "vorladen": vor, "ziel": target, "p09": p09, "max": grenze,
                 "prognose": prog, "prognose_jetzt": prog_jetzt, "prognose_mittel": prog_mittel, "wetter": self.entry.options.get(CONF_WEATHER),
                 "profil": rg.get("profil", "hk"), "fein": dict(fein), "p08": p08,
@@ -626,6 +783,17 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             info["status"] = "pausiert: WP aus oder nicht im Heizbetrieb"
         elif p09 is None:
             info["status"] = "pausiert: keine Verbindung zur WP"
+        elif nacht_k != rg.get("nacht_k_aktiv", 0.0):
+            try:
+                if abs(target - p09) >= 0.05:
+                    await self.async_write(addr(9), int(round(target * 10)), wer="Regelung")
+                rg["write_ts"], rg["absenk_seit"], rg["nacht_k_aktiv"] = now_ts, None, nacht_k
+                was = "beginnt" if nacht_k else "endet"
+                info["status"] = f"aktiv – Nachtabsenkung ausgleichen {was}: P09 auf {target:+.1f} K gesetzt"
+                logbook.async_log_entry(self.hass, "Wärmepumpe", f"Eigene Regelung: Nachtmodus der WP {was} – Heizkurve P09 "
+                                        f"{p09:+.1f} → {target:+.1f} K (Ausgleich {nacht_k:+.1f} K)", DOMAIN)
+            except Exception as err:  # noqa: BLE001
+                info["status"] = f"Schreiben fehlgeschlagen: {err}"
         elif (gesperrt := R.takt_sperre(starts, now_ts, rg.get("takt_bis", 0.0)))[0]:
             rg["takt_bis"] = gesperrt[1]
             bis = dt_util.as_local(dt_util.utc_from_timestamp(gesperrt[1])).strftime("%H:%M")
@@ -655,6 +823,12 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             info["status"] = "aktiv – P09 passt (Abweichung unter 0,5 K)"
         if rg.get("on") and self.entry.options.get(CONF_ROOM_SENSORS) and room is None:
             info["status"] += " · Raumfühler liefert gerade keinen Wert, Raum-Nachführung hält"
+        if nacht_k and rg.get("on") and str(info.get("status", "")).startswith(("aktiv", "Absenkbremse", "Takt")):
+            if "Nachtabsenkung" not in info["status"]:
+                info["status"] += f" · Nachtmodus: Absenkung der WP mit {nacht_k:+.1f} K ausgeglichen, Raum-Nachführung pausiert"
+        elif nacht and rg.get("on") and str(info.get("status", "")).startswith(("aktiv", "Absenkbremse", "Takt")):
+            info["status"] += (" · Nachtmodus: hebt nicht weiter an (Vorlauf erreicht sein Soll nicht)" if sperre
+                               else " · Nachtmodus (Heizkurve lernen pausiert)")
         self.rg_info = info
         self.async_update_listeners()
 
@@ -797,6 +971,14 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             self._store.async_delay_save(lambda: self.acc, 5)
         await self.async_regelung_tick()
 
+    async def async_nacht_ausgleich_set(self, on: bool) -> None:
+        rg = self.rg
+        if bool(rg.get("nacht_ausgleich")) != on:
+            rg["nacht_ausgleich"] = on
+            logbook.async_log_entry(self.hass, "Wärmepumpe", "Nachtabsenkung ausgleichen " + ("eingeschaltet" if on else "ausgeschaltet"), DOMAIN)
+            self._store.async_delay_save(lambda: self.acc, 5)
+        await self.async_regelung_tick()
+
     async def async_kurve_lernen_set(self, on: bool) -> None:
         rg = self.rg
         if bool(rg.get("kurve_lernen")) != on:
@@ -907,7 +1089,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             self.uz["on"] = False
             self._uz_log("ausgeschaltet, weil die Seite „Übergangszeit“ in den Optionen abgewählt wurde – Normalwerte zurück")
         from .regelung import mean
-        from .uebergang import MITTEL, STUFEN, WERTE, aktiv_neu, aussen, stufe_name, stufe_neu
+        from .uebergang import MITTEL, STUFEN, WERTE, aktiv_neu, aussen, stufe_hz, stufe_name, stufe_neu
 
         uz, now_ts = self.uz, time.time()
         t_wp = self.s(4360)
@@ -947,6 +1129,10 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                 aktiv = aktiv_neu(aktiv, t_mittel, uz["ab"], uz["hyst"], now_ts, uz["seit"])
             else:
                 aktiv = False  # ausgeschaltet, während die Übergangszeit galt → Normalwerte zurück
+            nacht = bool(self.nacht)
+            if nacht and aktiv and not uz["aktiv"]:
+                aktiv = False  # Nachtmodus der WP: nicht nachts in die Übergangszeit (weniger Leistung) wechseln
+                info["nacht_wartet"] = True
             if aktiv != uz["aktiv"]:
                 uz.update(aktiv=aktiv, seit=now_ts, fertig=False, fehl={})
                 if aktiv:
@@ -958,6 +1144,9 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             stufe = None
             if uz["on"] and uz.get("stufen_on") and not aktiv:
                 stufe = stufe_neu(uz.get("stufe"), t_mittel, uz, now_ts, uz.get("stufe_seit", 0.0))
+                if nacht and stufe != uz.get("stufe") and stufe_hz(uz, stufe, normal) < stufe_hz(uz, uz.get("stufe"), normal):
+                    stufe = uz.get("stufe")  # nachts nur zu mehr Hz wechseln, weniger erst nach dem Nachtfenster
+                    info["nacht_wartet"] = True
             if stufe != uz.get("stufe"):
                 self._uz_log(f"Kompressor: {stufe_name(uz, uz.get('stufe'))} → {stufe_name(uz, stufe)}"
                              + (f" (außen {t_mittel:.1f} °C)" if t_mittel is not None else ""))
@@ -978,6 +1167,9 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             if uz["on"] and not aktiv and t_mittel is not None:
                 info["status"] += f" (Übergangszeit ab {uz['ab']:.1f} °C, jetzt {t_mittel:.1f} °C)"
             info["stufe"], info["stufe_name"] = stufe, stufe_name(uz, stufe)
+            info["nacht"] = nacht
+            if info.get("nacht_wartet"):
+                info["status"] += " · Nachtmodus der WP: Wechsel zu weniger Leistung erst nach dem Nachtfenster"
         self.uz_info = info
         self._store.async_delay_save(lambda: self.acc, 5)
         self.async_update_listeners()
@@ -1176,6 +1368,10 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         src = self.energy_today("strom")
         if src is None:
             return
+        quelle = "x" if self.ext("strom") else "wp"
+        if self.acc.get("g_src", "wp") != quelle:
+            self.acc["g_src"] = quelle
+            self.acc.pop("g_last", None)
         last = self.acc.get("g_last")
         self.acc["g_last"] = src
         if last is None:

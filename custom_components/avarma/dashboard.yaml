@@ -1872,6 +1872,10 @@ views:
       - sensor.wp_p08_heizkurve_max_vorlauf
       - entity: switch.wp_heizkurve_lernen_p08
         name: Heizkurve lernen (P08, einmal am Tag)
+      - entity: switch.wp_nachtabsenkung_ausgleichen
+        name: 'Nachtabsenkung ausgleichen (Nachtmodus: +2 K)'
+      - entity: binary_sensor.wp_nachtmodus_wirksam
+        name: Nachtmodus wirksam
     - type: entities
       title: Feineinstellung (jedes Haus reagiert anders)
       visibility:

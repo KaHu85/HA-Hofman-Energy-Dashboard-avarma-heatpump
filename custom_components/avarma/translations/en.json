@@ -50,11 +50,28 @@
           "outdoor_sensor": "Own outdoor sensor (optional) – instead of the heat pump sensor for own control and heat demand",
           "room_sensors": "Room sensors for own control (one or more, the mean is used)",
           "weather_entity": "Weather with hourly forecast (optional) – for the forecast block of the control and preloading before frost"
+        },
+        "sections": {
+          "zaehler": {
+            "name": "Own meters (electricity, heat)",
+            "description": "Without own meters the integration uses the heat pump's values (its electricity meter, heat from flow × spread). With an own meter (e.g. Shelly EM, calibrated meter via Modbus or optical reader, heat meter) all pages, COP, SPF, PV share and savings use it. When switching, it takes over today's, this month's and this year's values from the heat pump and counts on from there.",
+            "data": {
+              "strom_quelle": "Electricity: calculate with",
+              "strom_zaehler": "Electricity: own meter (reading in kWh or Wh)",
+              "strom_leistung": "Electricity: own power (W, optional – otherwise U × I of the heat pump)",
+              "strom_ampere": "Electricity: own current (A, optional – replaces “Kompressor Strom” in the dashboard)",
+              "waerme_quelle": "Heat: calculate with",
+              "waerme_zaehler": "Heat: heat meter (reading in kWh, Wh or MWh)",
+              "waerme_leistung": "Heat: heat meter power (W/kW, optional – otherwise flow × spread of the heat pump)",
+              "wp_vergleich": "Also show the heat pump's own values in the graphs (energy per day, power, current)"
+            }
+          }
         }
       }
     },
     "error": {
-      "uz_code_noetig": "The transition period is switched on. Without the technician code it could not write the normal values back – please switch it off on the „Übergangszeit“ page first (and wait until all normal values are set)."
+      "uz_code_noetig": "The transition period is switched on. Without the technician code it could not write the normal values back – please switch it off on the „Übergangszeit“ page first (and wait until all normal values are set).",
+      "zaehler_noetig": "Own meters: please select a meter for “own meter”."
     }
   },
   "selector": {
@@ -62,6 +79,12 @@
       "options": {
         "rtuovertcp": "Modbus RTU over TCP (transparent gateway)",
         "tcp": "Modbus TCP (gateway converts)"
+      }
+    },
+    "quelle": {
+      "options": {
+        "wp": "Heat pump values",
+        "extern": "Own meter"
       }
     }
   }

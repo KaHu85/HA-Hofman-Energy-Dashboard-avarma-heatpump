@@ -193,10 +193,12 @@ class SavingsSensor(AvarmaEntity, SensorEntity):
 
 # Neue Sensoren bekommen feste Entity-IDs (wp_…), auch wenn das Gerät umbenannt wurde
 FIXED_IDS = {"cop_aktuell": "sensor.wp_cop_aktuell"}
+WP_VGL_IDS = {"strom_heute_wp": "sensor.wp_strom_heute_wp", "leistung_el_wp": "sensor.wp_leistung_elektrisch_wp",
+              "waerme_heute_wp": "sensor.wp_warme_heute_wp", "waermeleistung_wp": "sensor.wp_thermische_leistung_wp"}
 
 
 def _thermal_kw(c):
-    return max(round((c.u(4368) / 10) * (_t(c, 4366) - _t(c, 4365)) * 0.0698, 2), 0)
+    return c.thermal_kw()
 
 
 def _cop_now(c):
@@ -208,7 +210,8 @@ def _cop_now(c):
 
 def _power_attrs(c):
     va, pf = c.apparent_power(), c.power_factor
-    return {"scheinleistung_va": None if va is None else round(va), "faktor": None if pf is None else round(pf, 3),
+    cfg = c.ext_cfg("strom")
+    return {"quelle": cfg["p"] if cfg and cfg["p"] else "WP (U × I)", "scheinleistung_va": None if va is None else round(va), "faktor": None if pf is None else round(pf, 3),
             "abgleich_kwh": round(c.acc.get("pf_m", 0.0), 1),
             **{f"jetzt_{k}_w": v for k, v in (c.power_sources() or {}).items()}}
 
@@ -243,6 +246,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ents.append(ent)
 
     E, TI, MS = SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING, SensorStateClass.MEASUREMENT
+    xs, xw = c.ext("strom"), c.ext("waerme")  # eigene Zähler: Namen ohne „Display“/„WP-Zähler“
     calc = [
         ("spreizung", "Spreizung VL-RL", lambda c: _diff(_t(c, 4366), _t(c, 4365)), "K", None, MS, None),
         ("waermeleistung", "Thermische Leistung", _thermal_kw, "kW", SensorDeviceClass.POWER, MS, None),
@@ -252,15 +256,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
          "min", None, None, "mdi:timer-outline"),
         ("waerme_heute", "Wärme heute", lambda c: c.energy_today("waerme"), "kWh", E, TI, None),
         ("strom_heute", "Strom heute", lambda c: c.energy_today("strom"), "kWh", E, TI, None),
-        ("waerme_monat_disp", "Wärme Monat (Display)", lambda c: c.energy_month_display("waerme"), "kWh", E, None, None),
-        ("strom_monat_disp", "Strom Monat (Display)", lambda c: c.energy_month_display("strom"), "kWh", E, None, None),
+        ("waerme_monat_disp", "Wärme Monat" if xw else "Wärme Monat (Display)", lambda c: c.energy_month_display("waerme"), "kWh", E, None, None),
+        ("strom_monat_disp", "Strom Monat" if xs else "Strom Monat (Display)", lambda c: c.energy_month_display("strom"), "kWh", E, None, None),
         ("cop_heute", "COP heute", lambda c: _ratio(c.energy_today("waerme"), c.energy_today("strom")),
          None, None, None, "mdi:approximately-equal"),
         ("betrieb_text", "Betrieb aktuell", lambda c: BETRIEB.get(c.u(4612), "unbekannt"), None, None, None, None),
         ("uhr", "Uhr", _clock, None, None, None, "mdi:clock-outline"),
         ("erneuerbar_heute", "Erneuerbar heute", lambda c: c.energy_today("ren"), "kWh", E, None, None),
-        ("waerme_jahr_wp", "Wärme Jahr (WP-Zähler)", lambda c: c.energy_year("waerme"), "kWh", E, None, None),
-        ("strom_jahr_wp", "Strom Jahr (WP-Zähler)", lambda c: c.energy_year("strom"), "kWh", E, None, None),
+        ("waerme_jahr_wp", "Wärme Jahr" if xw else "Wärme Jahr (WP-Zähler)", lambda c: c.energy_year("waerme"), "kWh", E, None, None),
+        ("strom_jahr_wp", "Strom Jahr" if xs else "Strom Jahr (WP-Zähler)", lambda c: c.energy_year("strom"), "kWh", E, None, None),
         ("ren_monat_disp", "Erneuerbar Monat (Display)", lambda c: c.energy_month_display("ren"), "kWh", E, None, None),
         ("ren_jahr_wp", "Erneuerbar Jahr (WP-Zähler)", lambda c: c.energy_year("ren"), "kWh", E, None, None),
         ("cop_woche", "COP Woche", lambda c: _ratio(c.acc.get("e_waerme_week"), c.acc.get("e_strom_week")),
@@ -285,6 +289,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
                      SensorDeviceClass.POWER, MS, "mdi:flash", attrs=_power_attrs)
     ent.pin("sensor.wp_leistung_elektrisch")  # einheitlich wp_…, auch bei umbenanntem Gerät
     ents.append(ent)
+    # Mit eigenem Zähler: die Werte der WP zum Vergleich (Graphen im Dashboard, Option „WP-Werte zusätzlich zeigen“)
+    wp_vgl = []
+    if xs:
+        wp_vgl += [("strom_heute_wp", "Strom heute (WP)", lambda c: c.energy_today("strom", True), "kWh", E, TI, "mdi:flash"),
+                   ("leistung_el_wp", "Leistung elektrisch (WP)", lambda c: c.electric_power(True), "W",
+                    SensorDeviceClass.POWER, MS, "mdi:flash")]
+    if xw:
+        wp_vgl += [("waerme_heute_wp", "Wärme heute (WP)", lambda c: c.energy_today("waerme", True), "kWh", E, TI, "mdi:fire"),
+                   ("waermeleistung_wp", "Thermische Leistung (WP)", lambda c: c.thermal_kw(True), "kW",
+                    SensorDeviceClass.POWER, MS, "mdi:fire")]
+    for key, name, fn, unit, dclass, sclass, icon in wp_vgl:
+        ent = CalcSensor(c, key, name, fn, unit, dclass, sclass, icon)
+        ent.pin(WP_VGL_IDS[key])
+        ents.append(ent)
     ents.append(SavingsSensor(c, "heizkosten_wp_jahr", "Heizkosten WP Jahr", "wp"))
     for f, label in (("oel", "Heizöl"), ("gas", "Gas"), ("pellets", "Pellets"), ("holz", "Stückholz")):
         ents.append(SavingsSensor(c, f"ersparnis_jahr_{f}", f"Ersparnis zu {label}", f))

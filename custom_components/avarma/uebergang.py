@@ -73,6 +73,13 @@ def stufe_neu(akt: str | None, t: float | None, uz: dict, now: float, seit: floa
     return roh if now - seit >= WECHSEL_MIN else akt
 
 
+def stufe_hz(uz: dict, k: str | None, normal: dict) -> float:
+    """P45 einer Stufe (None = Normalwert, unbekannt = sehr hoch)."""
+    if not k:
+        return float(normal.get("p45") or 999)
+    return float(uz["kalt_hz"] if k == "kalt" else uz[f"{k}_hz"])
+
+
 def stufe_name(uz: dict, k: str | None) -> str:
     if not k:
         return "keine Stufe (Normalwert)"

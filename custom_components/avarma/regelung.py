@@ -33,6 +33,9 @@ KURVE_STUNDE = 14       # ab dieser Uhrzeit wird einmal am Tag ausgewertet
 KURVE_TAG_MAX = 1.0     # K: Lernpunkte mit stärkerem Wärmste-Stunden-Baustein zählen nicht (absichtliche Schwankung)
 TAG_KOMFORT = 0.5       # K: Wärmste Stunden hebt bis Soll + 0,5 an bzw. senkt bis Soll − 0,5 ab
 TAG_RAMPE = 0.3         # K: davor sanft auslaufen
+NACHT_AUSGLEICH = 2.0    # K: so weit senkt die WP ihr Soll im Nachtmodus (gemessen an einer 9 kW, 29.11.2026)
+NACHT_VL_FENSTER = 3600  # s: Vorlauf-Defizit (OTC − Vorlauf) im Nachtmodus über 60 min mitteln
+NACHT_VL_DEFIZIT = 1.5   # K: ab so viel Defizit gilt die WP als gedrosselt → Raum-Nachführung hebt nicht weiter an
 TAG_TOTBAND = 0.3       # K: so viel weiter sind Totband und „deutlich zu kalt“ der Raum-Nachführung, solange er an ist
 
 # Feineinstellung (jedes Haus reagiert anders). Schlüssel: Name, Einheit, min, max, Schritt, Heizkörper, Fußbodenheizung
@@ -72,7 +75,7 @@ def mean(values: list[float | None]) -> float | None:
 
 def lern_schritt(lern: float, raum: float | None, raum_kurz: float | None, soll: float, now: float, zuletzt: float,
                  grenze: float = MAX_STANDARD, rest: float = 0.0, raum_min: float | None = None,
-                 f: dict[str, float] | None = None) -> tuple[float, float]:
+                 f: dict[str, float] | None = None, hoch_sperre: bool = False) -> tuple[float, float]:
     """Raum-Nachführung nach Feineinstellung f (Werte für Heizkörper in Klammern).
 
     Deutlich zu kalt (Mittel 1 h mehr als kalt_ab 0,5 K unter Soll) → je K kalt_faktor (1 K) hoch, langsam_schritt–kalt_max
@@ -84,6 +87,7 @@ def lern_schritt(lern: float, raum: float | None, raum_kurz: float | None, soll:
     Gegen Aufschaukeln: rest = übrige Bausteine. Der Raum-Baustein lernt nur so weit, wie er in der Summe
     (Grenze ± max. Verschiebung) noch wirkt; was darüber liegt, wird vor dem Absenken gekappt, damit jeder
     Schritt sofort bei der WP ankommt.
+    hoch_sperre (Nachtmodus, WP gedrosselt): nicht anheben; Absenken bleibt möglich.
     """
     f = f or fein_standard()
     oben, unten = grenze - rest, -grenze - rest
@@ -91,6 +95,8 @@ def lern_schritt(lern: float, raum: float | None, raum_kurz: float | None, soll:
     if raum_min is not None and kurz is not None and raum_min > soll + f["totband"] and now - zuletzt >= f["warm_abstand"] * 60:
         schritt = clamp(round((kurz - soll) * f["warm_faktor"], 1), f["langsam_schritt"], f["warm_max"])
         return round(clamp(min(lern, oben) - schritt, -grenze, grenze), 1), now
+    if hoch_sperre:
+        return lern, zuletzt
     if kurz is not None and kurz < soll - f["kalt_ab"] and now - zuletzt >= f["kalt_abstand"] * 60:
         if lern >= oben:  # Summe hängt schon an der Grenze: weiter hochlernen bringt nichts
             return lern, zuletzt
@@ -101,6 +107,11 @@ def lern_schritt(lern: float, raum: float | None, raum_kurz: float | None, soll:
             return lern, zuletzt
         return round(clamp(max(lern, unten) + f["langsam_schritt"], -grenze, grenze), 1), now
     return lern, zuletzt
+
+
+def nacht_sperre(nacht: bool, vl_defizit: float | None) -> bool:
+    """Im Nachtmodus der WP nicht hochlernen, solange der Vorlauf sein Soll im Mittel deutlich verfehlt."""
+    return bool(nacht and vl_defizit is not None and vl_defizit >= NACHT_VL_DEFIZIT)
 
 
 def prognose(fc: list[list[float]], now: float, stunden: float, steigung: float, gewicht: float) -> tuple[float, float | None, float | None]:

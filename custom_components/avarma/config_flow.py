@@ -9,6 +9,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import callback
+from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from .const import (
@@ -25,12 +26,17 @@ from .const import (
     CONF_GRID_SENSOR,
     CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_NOTIFY, CONF_PROTOCOL, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_TECH_CODE, CONF_TECH_SWITCH,
     DEFAULT_PORT, DEFAULT_SCAN, DEFAULT_SLAVE, DOMAIN,
+    CONF_STROM_AMPERE, CONF_STROM_LEISTUNG, CONF_STROM_QUELLE, CONF_STROM_ZAEHLER, CONF_VERGLEICH,
+    CONF_WAERME_LEISTUNG, CONF_WAERME_QUELLE, CONF_WAERME_ZAEHLER, QUELLE_EXT, QUELLE_WP,
 )
 from .params import MODELLE, MODELL_STANDARD
 from .modbus import PROTO_RTU_OVER_TCP, PROTO_TCP, AvarmaModbus, ModbusError
 
 PROTO_SEL = selector.SelectSelector(selector.SelectSelectorConfig(
     options=[PROTO_RTU_OVER_TCP, PROTO_TCP], translation_key="protocol", mode=selector.SelectSelectorMode.LIST))
+
+QUELLE_SEL = selector.SelectSelector(selector.SelectSelectorConfig(
+    options=[QUELLE_WP, QUELLE_EXT], translation_key="quelle", mode=selector.SelectSelectorMode.LIST))
 
 
 async def _test(host: str, port: int, slave: int, proto: str) -> str | None:
@@ -102,10 +108,15 @@ class AvarmaOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             uz = _uz_an(self.hass, self.config_entry)
+            zaehler = user_input.pop(SEC_ZAEHLER, {}) or {}
             if uz and not (user_input.get(CONF_TECH_CODE) or "").strip():
                 errors[CONF_TECH_CODE] = "uz_code_noetig"
+            elif any(zaehler.get(q) == QUELLE_EXT and not zaehler.get(z)
+                     for q, z in ((CONF_STROM_QUELLE, CONF_STROM_ZAEHLER), (CONF_WAERME_QUELLE, CONF_WAERME_ZAEHLER))):
+                errors["base"] = "zaehler_noetig"
             else:
-                return self.async_create_entry(data={**user_input, CONF_PAGES_KNOWN: list(PAGES)})
+                return self.async_create_entry(data={**user_input, **zaehler, CONF_PAGES_KNOWN: list(PAGES)})
+            user_input = {**user_input, **zaehler}
         o = {**self.config_entry.options, **(user_input or {})}
         known = o.get(CONF_PAGES_KNOWN) or PAGES_V1
         pages = [p for p in PAGES if p in o.get(CONF_PAGES, list(PAGES)) or p not in known]  # neue Seiten angehakt
@@ -135,8 +146,31 @@ class AvarmaOptionsFlow(OptionsFlow):
             vol.Optional(CONF_WEATHER, description={"suggested_value": o.get(CONF_WEATHER) if CONF_WEATHER in o
                                                     else _wetter_vorschlag(self.hass)}):
                 selector.EntitySelector(selector.EntitySelectorConfig(domain="weather")),
+            vol.Required(SEC_ZAEHLER): section(_zaehler_schema(o), {"collapsed": not (
+                o.get(CONF_STROM_QUELLE) == QUELLE_EXT or o.get(CONF_WAERME_QUELLE) == QUELLE_EXT or errors)}),
         })
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+
+
+SEC_ZAEHLER = "zaehler"  # aufklappbarer Abschnitt „Eigene Zähler“ (Werte werden flach in den Optionen gespeichert)
+
+
+def _zaehler_schema(o: dict) -> vol.Schema:
+    """Womit gerechnet wird: Werte der WP oder eigene Zähler (Strom: Shelly EM, Modbus/SML; Wärmemengenzähler)."""
+    energie = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="energy"))
+    leistung = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power"))
+    ampere = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="current"))
+
+    def opt(key, sel):
+        return {vol.Optional(key, description={"suggested_value": o.get(key)}): sel}
+
+    return vol.Schema({
+        vol.Required(CONF_STROM_QUELLE, default=o.get(CONF_STROM_QUELLE, QUELLE_WP)): QUELLE_SEL,
+        **opt(CONF_STROM_ZAEHLER, energie), **opt(CONF_STROM_LEISTUNG, leistung), **opt(CONF_STROM_AMPERE, ampere),
+        vol.Required(CONF_WAERME_QUELLE, default=o.get(CONF_WAERME_QUELLE, QUELLE_WP)): QUELLE_SEL,
+        **opt(CONF_WAERME_ZAEHLER, energie), **opt(CONF_WAERME_LEISTUNG, leistung),
+        vol.Required(CONF_VERGLEICH, default=o.get(CONF_VERGLEICH, False)): bool,
+    })
 
 
 def _wetter_vorschlag(hass) -> str | None:

@@ -23,6 +23,11 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 
 > 🤖 **Komplett mit [Claude](https://claude.ai) (Anthropic) erstellt.** Registeranalyse, Home-Assistant-Integration, Dashboard, Display-Nachbau, Parameterliste und diese Anleitung sind im Dialog mit Claude entstanden. Getestet und abgeglichen an der echten Anlage.
 
+### Neu in 1.3.2
+
+- **Eigene Zähler:** In den Optionen (Abschnitt „Eigene Zähler“) wählst du, womit gerechnet wird: mit den Werten der WP oder mit einem eigenen **Stromzähler** (Shelly EM, geeichter Zähler über Modbus oder Lesekopf) bzw. **Wärmemengenzähler**. Alle Werte, COP, JAZ, PV-Anteil und Einsparungen rechnen dann damit, beim Umstellen ohne Sprung. Wahlweise erscheinen die WP-Werte zum Vergleich in den Graphen. Siehe [Optionen](#43-optionen-gerät--️-konfigurieren). ⚠️ Mit echten externen Zählern noch wenig getestet, Rückmeldungen willkommen.
+- **Nachtmodus der WP wird erkannt:** Die eigene Regelung lernt nachts nicht und hebt nicht sinnlos an. Neuer Schalter **„Nachtabsenkung ausgleichen“** (+2 K auf P09 im Nachtfenster). Siehe [Nachtmodus](#nachtmodus-der-wärmepumpe-ab-132).
+
 ### Neu in 1.3.1
 
 - **Modell wählbar:** In den Optionen das Modell der Wärmepumpe wählen (6, 9, 12, 16, 19 kW, jeweils auch 3T, sowie 22 kW-3T). Die Spalte **„Werk (Modell)“** auf den Parameterseiten zeigt die Werkseinstellungen dieses Modells. Die Übergangszeit schreibt P45 höchstens bis zum Werkswert des Modells (z. B. 19 kW: 75 Hz). Standard ist 9 kW, bestehende Installationen ändern sich nicht.
@@ -232,6 +237,19 @@ Den Ordner `custom_components/avarma` aus diesem Repository nach `<config>/custo
 | **Wetter mit Stundenprognose** | *Optional.* Wetter-Entität für den **Prognose-Baustein** der eigenen Regelung, das **Vorladen vor Frost** und die Vorhersage auf der Seite „Regelung“. Vorgeschlagen wird **Open-Meteo**, falls vorhanden (für Österreich/Deutschland empfohlen), sonst **Met.no** (`weather.forecast_home`, richtet Home Assistant meist bei der Ersteinrichtung ein). Siehe [Wetterprognose einrichten](#wetterprognose-einrichten). |
 | **Akku-Sensor zählt umgekehrt** | Einschalten, wenn dein Akku-Sensor beim **Entladen positiv** ist (bei manchen Hybrid-Wechselrichtern so). Prüfen: abends ohne Sonne, wenn der Akku das Haus versorgt, muss der Sensor ohne Schalter **negativ** sein. |
 
+**Abschnitt „Eigene Zähler (Strom, Wärmemenge)“ unten in den Optionen (aufklappen, ab 1.3.2):** Wähle, womit gerechnet wird: mit den **Werten der Wärmepumpe** (Standard) oder mit einem **eigenen Zähler**.
+
+| Option | Bedeutung |
+|---|---|
+| **Strom: rechnen mit** | „Werte der Wärmepumpe“ = Stromzähler der WP, Leistung aus U × I. „Eigener Zähler“ = z. B. **Shelly EM / Pro EM**, ein **geeichter Zähler** über Modbus oder ein Infrarot-Lesekopf (SML/D0). |
+| **Strom: eigener Zähler** | Zählerstand in kWh oder Wh (Gerätetyp *Energie*, steigt immer weiter, z. B. „Total energy“). Pflicht bei „eigener Zähler“. |
+| **Strom: eigene Leistung** | *Optional.* Leistung in W oder kW. Ersetzt „Leistung elektrisch“ und damit auch den COP jetzt. Leer = weiterhin U × I der WP. |
+| **Strom: eigene Stromstärke** | *Optional.* Strom in A. Ersetzt „Kompressor Strom“ im Dashboard. |
+| **Wärme: rechnen mit / Wärmemengenzähler** | Wie beim Strom, für einen **Wärmemengenzähler** (kWh, Wh oder MWh). Optional dazu die **Wärmeleistung** (W/kW) statt Durchfluss × Spreizung der WP. |
+| **WP-Werte in den Graphen zusätzlich zeigen** | Nur in den Graphen **Energie pro Tag** und **Kompressor 24 h** (Strom in A, Leistung in W) erscheinen dann zum Vergleich auch die Werte der WP. Alle anderen Seiten und Kacheln zeigen nur den gewählten Zähler. |
+
+Mit eigenem Zähler rechnen **alle** Werte damit: Strom/Wärme heute, Woche, Monat, Jahr, COP, JAZ, PV-Anteil, Einsparungen, Tagesstatistik und Heizwärmebedarf. Beim Umstellen übernimmt der Zähler die bisherigen Werte von **heute, Monat und Jahr** der WP und zählt ab dann selbst weiter. Es gibt also keinen Sprung in den Statistiken. Der Tag wechselt zur selben Zeit wie bei der WP (≈ 00:15), damit Wärme und Strom immer zum selben Tag gehören. Für den Vergleich legt die Integration die Sensoren `sensor.wp_strom_heute_wp`, `sensor.wp_leistung_elektrisch_wp` bzw. `sensor.wp_warme_heute_wp`, `sensor.wp_thermische_leistung_wp` an.
+
 | Optionen (Teil 1: Code, Push, Uhr, Dashboard, Seiten) | Optionen (Teil 2: Netz, Akku, Fühler, Wetter) |
 |---|---|
 | <img src="docs/images/ha-optionen.jpg" width="380" alt="Optionen der Integration"> | <img src="docs/images/ha-optionen-regelung.jpg" width="380" alt="Optionen: Fühler und Wetter"> |
@@ -295,7 +313,7 @@ Grundlage ist der **interne Startzähler der Wärmepumpe** (Register 4608). Er z
 ### Energie
 <img src="docs/images/display-energie.jpg" width="380" align="right">
 
-Die Werte kommen direkt aus den Energiezählern der Wärmepumpe (dieselben wie am Display unter „Tägliche/Monatliche Energie“). Die Zähler für Woche, Monat und Jahr können auch im **Energie-Dashboard** verwendet werden.
+Die Werte kommen direkt aus den Energiezählern der Wärmepumpe (dieselben wie am Display unter „Tägliche/Monatliche Energie“). Mit eigenem Strom- oder Wärmemengenzähler (Optionen → Abschnitt „Eigene Zähler“) kommen sie von dort. Die Zähler für Woche, Monat und Jahr können auch im **Energie-Dashboard** verwendet werden.
 
 <br clear="right">
 
@@ -449,6 +467,16 @@ Links: **„Was die Regelung gerade macht“** (alle Bausteine mit Wert, Ziel-P0
 - Takt und Einstellungsänderung laufen nie gleichzeitig (kein doppeltes Schreiben)
 
 Im Verlauf erscheinen die gewählten Fühler mit ihrem Namen. Den Namen legst du in Home Assistant an der Entität fest (⚙️ → **Name**) – die **Entitäts-ID nicht ändern**, sonst müssen die Fühler in den Optionen neu gewählt werden.
+
+#### Nachtmodus der Wärmepumpe (ab 1.3.2)
+
+Ist am Display der **Nachtmodus** eingeschaltet (P17), läuft die WP im Fenster P15–P16 (nach der Uhr der WP) leiser. An der getesteten Anlage gemessen: Heizkurven-Soll (OTC) **fest 2 K tiefer**, Kompressor fest bei etwa **46 Hz**, Lüfter etwa 480 statt 630 U/min. Die Integration erkennt das (`binary_sensor.wp_nachtmodus_wirksam`) und regelt nachts nicht dagegen:
+
+- **Heizkurve lernen** sammelt nachts keine Punkte, weil die gedrosselte WP die Kurve verfälschen würde.
+- Die **Raum-Nachführung** hebt nicht weiter an, solange der Vorlauf sein Soll ohnehin verfehlt (im Mittel 1,5 K über 60 min). Mehr Soll bringt dann nichts, weil die WP gedrosselt ist.
+- Die **Übergangszeit** wechselt nachts nur zu mehr Leistung, nie zu weniger.
+
+**Schalter „Nachtabsenkung ausgleichen“** (Seite „Regelung“, Standard aus): Die eigene Regelung hebt P09 im Nachtfenster um **+2 K** an und gleicht so die Absenkung der WP aus. Sie schreibt den Wert sofort bei Beginn und Ende des Fensters, ohne die 30-min-Sperre, und pausiert so lange die Raum-Nachführung. Wirkt nur bei eingeschalteter eigener Regelung. Die Leistung bleibt nachts trotzdem auf etwa 46 Hz begrenzt; bei Kälte kann es daher etwas abkühlen.
 
 ### Übergangszeit (optional, Technikerzugang, auf eigene Gefahr)
 

@@ -122,6 +122,26 @@ class TagSwitch(AvarmaEntity, SwitchEntity):
         await self.coordinator.async_tag_set(False)
 
 
+class NachtAusgleichSwitch(AvarmaEntity, SwitchEntity):
+    """Nachtabsenkung ausgleichen: Senkt die WP im Nachtmodus ihr Soll um 2 K, P09 so lange um 2 K anheben."""
+
+    _attr_icon = "mdi:weather-night"
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.coordinator.rg.get("nacht_ausgleich"))
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.coordinator.async_nacht_ausgleich_set(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.coordinator.async_nacht_ausgleich_set(False)
+
+
 class UebergangSwitch(AvarmaEntity, SwitchEntity):
     """Übergangszeit (Technikerzugang, auf eigene Gefahr): bei milder Außentemperatur P60/P45/P114 umstellen."""
 
@@ -205,6 +225,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         RegelungSwitch(c, "eigene_regelung", "Eigene Regelung"),
         KurveLernenSwitch(c, "heizkurve_lernen", "Heizkurve lernen (P08)"),
         TagSwitch(c, "warmste_stunden", "Wärmste Stunden nutzen"),
+        NachtAusgleichSwitch(c, "nachtabsenkung_ausgleichen", "Nachtabsenkung ausgleichen"),
         UebergangSwitch(c, "uebergangszeit", "Übergangszeit"),
         HinweisSwitch(c, "uz_hinweis", "Übergangszeit Hinweis bestätigt"),
         StufenSwitch(c, "uz_kompressor_stufen", "Kompressor-Stufen"),

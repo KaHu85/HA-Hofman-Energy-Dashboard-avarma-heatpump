@@ -45,6 +45,64 @@ def _wetter(node, ent: str | None):
     return node
 
 
+GRAPHEN = ("statistics-graph", "history-graph")
+TEXTE = {  # Überschriften/Hinweise, wenn mit eigenen Zählern gerechnet wird
+    "Energie (Zähler der Wärmepumpe)": "Energie",
+    "Energie pro Tag (Display-Zähler)": "Energie pro Tag",
+    "Wärme und Strom laut Zähler der WP.": "Wärme und Strom laut den gewählten Zählern (Optionen → Eigene Zähler).",
+    "Nur die Wärme laut Zähler der WP": "Nur die Wärme laut dem gewählten Zähler",
+}
+
+
+def mess_regeln(strom: bool, waerme: bool, ampere: str | None, vergleich: bool) -> dict | None:
+    """Ersetzungen fürs Dashboard bei eigenen Zählern (None = nichts zu tun)."""
+    if not strom and not waerme:
+        return None
+    tausch = {"sensor.wp_kompressor_strom": ampere} if strom and ampere else {}
+    vgl: dict[str, str] = {}
+    if vergleich and strom:
+        vgl.update({"sensor.wp_strom_heute": "sensor.wp_strom_heute_wp",
+                    "sensor.wp_leistung_elektrisch": "sensor.wp_leistung_elektrisch_wp"})
+        if ampere:
+            vgl[ampere] = "sensor.wp_kompressor_strom"
+    if vergleich and waerme:
+        vgl.update({"sensor.wp_warme_heute": "sensor.wp_warme_heute_wp",
+                    "sensor.wp_thermische_leistung": "sensor.wp_thermische_leistung_wp"})
+    return {"tausch": tausch, "vgl": vgl}
+
+
+def _ent(e):
+    return e if isinstance(e, str) else e.get("entity") if isinstance(e, dict) else None
+
+
+def _mess(node, r: dict):
+    """Eigene Zähler: Entitäten tauschen, in Graphen die WP-Werte dazustellen, Texte anpassen."""
+    if isinstance(node, list):
+        return [_mess(n, r) for n in node]
+    if isinstance(node, str):
+        for a, b in TEXTE.items():
+            node = node.replace(a, b)
+        return node
+    if not isinstance(node, dict):
+        return node
+    t = r["tausch"]
+    node = {k: _mess(v, r) for k, v in node.items()}
+    if node.get("entity") in t:
+        node["entity"] = t[node["entity"]]
+    if isinstance(node.get("entities"), list):
+        ents = []
+        for e in node["entities"]:
+            if isinstance(e, str) and e in t:
+                e = t[e]
+            elif isinstance(e, dict) and e.get("entity") in t:
+                e = dict(e, entity=t[e["entity"]])
+            ents.append(e)
+            if node.get("type") in GRAPHEN and _ent(e) in r["vgl"]:
+                ents.append(r["vgl"][_ent(e)])
+        node["entities"] = ents
+    return node
+
+
 OHNE_NAMEN = ("markdown", "logbook", "weather-forecast", "heading", "map")  # Karten ohne Namen je Entität
 
 
@@ -88,7 +146,7 @@ def kurznamen(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
 
 
 def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str] | None = None,
-                   wetter: str | None = None, namen: dict[str, str] | None = None) -> str:
+                   wetter: str | None = None, namen: dict[str, str] | None = None, mess: dict | None = None) -> str:
     """Mitgeliefertes Dashboard ohne abgewählte Seiten nach .storage schreiben (blockierend, im Executor aufrufen).
 
     Abgewählt ist nur, was es beim Speichern der Optionen schon gab (`known`); neue Seiten erscheinen zunächst.
@@ -100,7 +158,10 @@ def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str
     with open(FILE, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
     weg = set() if pages is None else (set(known or PAGES_V1) & set(PAGES)) - set(pages)
-    cfg["views"] = _namen(_wetter([v for v in cfg.get("views", []) if v.get("path") not in weg], wetter), namen or {})
+    views = _wetter([v for v in cfg.get("views", []) if v.get("path") not in weg], wetter)
+    if mess:
+        views = _mess(views, mess)
+    cfg["views"] = _namen(views, namen or {})
     path = hass.config.path(".storage", GEN_NAME)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("# Automatisch erzeugt von der Avarma-Integration (Optionen → Seiten im Dashboard). Nicht bearbeiten.\n")

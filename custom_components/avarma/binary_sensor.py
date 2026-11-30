@@ -47,6 +47,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         Fn(c, "stoerung", "Störung", lambda c: None if c.fault_list() is None else bool(c.fault_list()), D.PROBLEM),
         Bit(c, "oelrueck", "Ölrückführung", REG_OIL, 1),
         Fn(c, "modbus_online", "Modbus online", lambda c: c.last_update_success, D.CONNECTIVITY, always=True),
+        Fn(c, "nachtmodus_wirksam", "Nachtmodus wirksam", lambda c: c.nacht),
         Fn(c, "r290_alarm", "Kältemittel-Alarm", lambda c: (c.u(REG_R290_ALARM) or 0) > 0, D.GAS),
     ]
     for i, n in enumerate(["T3 Lamelle", "Hochdruck", "AC-Spannung", "Heißgas", "AC-Strom"]):

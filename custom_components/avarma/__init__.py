@@ -358,11 +358,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.async_create_task(coord.async_regelung_tick())
     hass.async_create_task(coord.async_uebergang_tick())
     if d.get(CONF_DASHBOARD, True):
-        from .dashboard import FILE, async_register_dashboard, async_remove_dashboard, kurznamen, write_filtered
+        from .dashboard import FILE, async_register_dashboard, async_remove_dashboard, kurznamen, mess_regeln, write_filtered
 
         try:  # nur die in den Optionen gewählten Seiten
+            xs = coord.ext_cfg("strom")
+            mess = mess_regeln(xs is not None, coord.ext("waerme"), xs["i"] if xs else None, coord.vergleich)
             fname = await hass.async_add_executor_job(write_filtered, hass, d.get(CONF_PAGES), d.get(CONF_PAGES_KNOWN),
-                                                        d.get(CONF_WEATHER), kurznamen(hass, entry.entry_id))
+                                                        d.get(CONF_WEATHER), kurznamen(hass, entry.entry_id), mess)
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Gefiltertes Dashboard nicht erzeugt – zeige alle Seiten", exc_info=True)
             fname = FILE
