@@ -670,6 +670,16 @@ v_uz = {"title": "Übergangszeit", "path": "uebergang", "icon": "mdi:weather-par
     *[sec(g) for g in (uz_graphen[0][0], uz_graphen[0][1], uz_graphen[2][1], uz_graphen[1][0], uz_graphen[1][1], uz_graphen[2][0])],
     {"type": "grid", "column_span": 3, "cards": [uz_log]}]}
 
+# ---------- Hauptseite ganz unten: Wärmeleistung und Temperaturen 7 Tage (privat, statt der früheren Seite „Leistung“) ----------
+AUS_EIGEN = "sensor.wp_aussentemperatur_regelung"  # eigener Außenfühler aus den Optionen
+def L(k, name): return {"entity": k if "." in k else E(k), "name": name}
+def le_stat(title, ents):
+    return {"type": "statistics-graph", "title": title, "entities": ents, "stat_types": ["mean"], "period": "hour",
+            "days_to_show": 7, "chart_type": "line", "grid_options": FULL}
+v_status["sections"].append({"type": "grid", "column_span": 3, "cards": [
+    le_stat("Wärmeleistung 7 Tage (Stundenmittel)", [L("waermeleistung", "Wärmeleistung"), L("leistung_el", "Leistung elektrisch")]),
+    le_stat("Außen und TOut 7 Tage (Stundenmittel)", [L(AUS_EIGEN, "Außen (eigener Fühler)"), L("vorlauf", "TOut (Vorlauf)"), L("otc", "OTC (Soll)")])]})
+
 cfg = {"views": [v_status, v_takte, v_pv, v_spar, v_regel, v_uz, v_kk, v_fehler, v_param, v_user, v_tech, v_diag]}
 if C:
     ts = time.strftime("%Y%m%d_%H%M%S")

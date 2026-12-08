@@ -28,6 +28,27 @@ GEN_NAME = "avarma.dashboard.yaml"  # gefilterte Fassung (nur die gewählten Sei
 WETTER = "weather.avarma_wetter"  # Platzhalter im Dashboard für die Wetter-Entität aus den Optionen
 
 
+AUSSEN_EIGEN, AUSSEN_WP = "sensor.wp_aussentemperatur_regelung", "sensor.wp_aussentemperatur"
+
+
+def _aussen(node, eigen: bool):
+    """Ohne eigenen Außenfühler (Optionen) zeigen die Statistik-Graphen den Fühler der WP statt einer leeren Linie."""
+    if eigen:
+        return node
+    if isinstance(node, list):
+        return [_aussen(n, eigen) for n in node]
+    if not isinstance(node, dict):
+        return node
+    if node.get("type") == "statistics-graph" and isinstance(node.get("entities"), list):
+        ents = []
+        for e in node["entities"]:
+            if (e.get("entity") if isinstance(e, dict) else e) == AUSSEN_EIGEN:
+                e = {"entity": AUSSEN_WP, "name": "Außen (WP-Fühler)"}
+            ents.append(e)
+        return dict(node, entities=ents)
+    return {k: _aussen(v, eigen) for k, v in node.items()}
+
+
 def _wetter(node, ent: str | None):
     """Platzhalter durch die gewählte Wetter-Entität ersetzen; ohne Wetter-Entität die Karte weglassen."""
     if isinstance(node, list):
@@ -146,7 +167,8 @@ def kurznamen(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
 
 
 def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str] | None = None,
-                   wetter: str | None = None, namen: dict[str, str] | None = None, mess: dict | None = None) -> str:
+                   wetter: str | None = None, namen: dict[str, str] | None = None, mess: dict | None = None,
+                   aussen_eigen: bool = True) -> str:
     """Mitgeliefertes Dashboard ohne abgewählte Seiten nach .storage schreiben (blockierend, im Executor aufrufen).
 
     Abgewählt ist nur, was es beim Speichern der Optionen schon gab (`known`); neue Seiten erscheinen zunächst.
@@ -159,6 +181,7 @@ def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str
         cfg = yaml.safe_load(fh)
     weg = set() if pages is None else (set(known or PAGES_V1) & set(PAGES)) - set(pages)
     views = _wetter([v for v in cfg.get("views", []) if v.get("path") not in weg], wetter)
+    views = _aussen(views, aussen_eigen)
     if mess:
         views = _mess(views, mess)
     cfg["views"] = _namen(views, namen or {})

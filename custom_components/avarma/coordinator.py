@@ -190,7 +190,30 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
 
     def _ef(self, kind: str) -> float:
         """Faktor für die Energiezähler der WP: nur Strom – 3-phasige Modelle (strom_faktor) und eigene Spannung (je Tag fest)."""
-        return self.strom_faktor * self.spannung_tag_faktor if kind == "strom" else 1
+        return self.strom_faktor_tag * self.spannung_tag_faktor if kind == "strom" else 1
+
+    @property
+    def strom_faktor_tag(self) -> float:
+        """strom_faktor, aber je Tag fest: Ein Wechsel (Modell umgestellt, Phasenerkennung) gilt erst ab dem nächsten
+        Tageszähler der WP – so springt „Strom heute“ nie (HA würde einen Rücksprung als Zählerreset doppelt zählen)."""
+        t = self.acc.get("sf_tag")
+        return t[1] if t else self.strom_faktor
+
+    def _neuer_wp_tag(self, now: datetime, tag: str | None) -> bool:
+        """Neuer Tag und der Tageszähler der WP ist schon zurückgesetzt (≈ 00:15; spätestens ab 01:00)."""
+        if tag == period_key("day", now):
+            return False
+        roh = self._esum(5254, 24)
+        return now.hour >= 1 or (roh is not None and roh < 0.05 and now.minute >= 5)
+
+    def _track_strom_faktor(self, now: datetime) -> None:
+        t = self.acc.get("sf_tag")
+        if t is None:
+            self.acc["sf_tag"] = [period_key("day", now), self.strom_faktor]  # erster Start: gilt sofort
+        elif self._neuer_wp_tag(now, t[0]):
+            if t[1] != self.strom_faktor:
+                _LOGGER.info("Stromzähler-Faktor der WP ab heute %s (vorher %s)", self.strom_faktor, t[1])
+            self.acc["sf_tag"] = [period_key("day", now), self.strom_faktor]
 
     def energy_month_display(self, kind: str, wp: bool = False) -> float | None:
         if not wp and self.ext(kind):
@@ -422,6 +445,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         # Wärme/Strom Woche, Monat, Jahr (aus "heute", das täglich auf 0 springt)
         self._track_ext(now)
         self._track_spannung(now)
+        self._track_strom_faktor(now)
         for kind in ("waerme", "strom", "ren"):
             src = self.energy_today(kind)
             if src is None:
@@ -430,6 +454,10 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             if acc.get(f"e_{kind}_src", "wp") != quelle:  # Umstellen: kein Sprung in Woche/Monat/Jahr
                 acc[f"e_{kind}_src"] = quelle
                 acc.pop(f"e_{kind}_last", None)
+            ef = round(self._ef(kind), 4) if quelle == "wp" else None
+            if acc.get(f"e_{kind}_ef", ef) != ef:  # Faktor der WP-kWh geändert: neu ansetzen statt Sprung mitzählen
+                acc.pop(f"e_{kind}_last", None)
+            acc[f"e_{kind}_ef"] = ef
             last = acc.get(f"e_{kind}_last")
             delta = 0.0 if last is None else (src - last if src >= last else src)
             acc[f"e_{kind}_last"] = src
@@ -518,7 +546,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         tag = acc.get("uk_tag")
         if tag is None:
             acc["uk_tag"] = [day, 1.0]  # erster Tag: noch keine Korrektur (sonst Sprung in „heute“)
-        elif tag[0] != day and (now.hour > 0 or now.minute >= 30):  # nach dem Tagesreset der WP-Zähler (≈ 00:15)
+        elif self._neuer_wp_tag(now, tag[0]):  # nach dem Tagesreset der WP-Zähler (≈ 00:15)
             f = round(s[0] / s[1], 3) if s[1] >= 60 else tag[1]
             acc["uk_tag"], acc["uk_sum"] = [day, min(max(f, 0.8), 1.25)], [0.0, 0]
 
@@ -1535,9 +1563,11 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         if src is None:
             return
         quelle = "x" if self.ext("strom") else "wp"
-        if self.acc.get("g_src", "wp") != quelle:
+        ef = round(self._ef("strom"), 4) if quelle == "wp" else None
+        if self.acc.get("g_src", "wp") != quelle or self.acc.get("g_ef", ef) != ef:
             self.acc["g_src"] = quelle
             self.acc.pop("g_last", None)
+        self.acc["g_ef"] = ef
         last = self.acc.get("g_last")
         self.acc["g_last"] = src
         if last is None:

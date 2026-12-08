@@ -1016,6 +1016,39 @@ views:
       - binary_sensor.wp_frequenzbegrenzung_ac_strom
       grid_options:
         columns: full
+  - type: grid
+    column_span: 3
+    cards:
+    - type: statistics-graph
+      title: Wärmeleistung 7 Tage (Stundenmittel)
+      entities:
+      - entity: sensor.wp_thermische_leistung
+        name: Wärmeleistung
+      - entity: sensor.wp_leistung_elektrisch
+        name: Leistung elektrisch
+      stat_types:
+      - mean
+      period: hour
+      days_to_show: 7
+      chart_type: line
+      grid_options:
+        columns: full
+    - type: statistics-graph
+      title: Außen und TOut 7 Tage (Stundenmittel)
+      entities:
+      - entity: sensor.wp_aussentemperatur_regelung
+        name: Außen (eigener Fühler)
+      - entity: sensor.wp_vorlauf_tout
+        name: TOut (Vorlauf)
+      - entity: sensor.wp_heizkurven_soll_otc
+        name: OTC (Soll)
+      stat_types:
+      - mean
+      period: hour
+      days_to_show: 7
+      chart_type: line
+      grid_options:
+        columns: full
 - title: Takte & Energie
   path: takte
   icon: mdi:counter

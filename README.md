@@ -23,6 +23,11 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 
 > 🤖 **Komplett mit [Claude](https://claude.ai) (Anthropic) erstellt.** Registeranalyse, Home-Assistant-Integration, Dashboard, Display-Nachbau, Parameterliste und diese Anleitung sind im Dialog mit Claude entstanden. Getestet und abgeglichen an der echten Anlage.
 
+### Neu in 1.3.4
+
+- **Schutz beim Umstellen des Modells:** Ändert sich der Faktor für die kWh der WP (anderes Modell gewählt oder die Phasenerkennung schlägt um), gilt er erst ab dem nächsten Tageszähler der WP (≈ 00:15). „Strom heute“ springt nicht mehr, und HA zählt keinen Rücksprung doppelt. Woche, Monat, Jahr und die PV-Aufteilung setzen beim Wechsel neu an. Die Leistung in W folgt dem Modell sofort.
+- **Hauptseite:** ganz unten zwei neue Graphen über 7 Tage (Stundenmittel): **Wärmeleistung** mit Leistung elektrisch sowie **Außen und TOut** mit OTC. Gezeigt wird der eigene Außenfühler aus den Optionen, ohne eigenen Fühler der Fühler der WP.
+
 ### Neu in 1.3.3
 
 - **3-phasige Modelle (-3T):** Die WP meldet über Modbus nur Spannung und Strom **einer** Phase. Mit einem Modell „…-3T“ in den Optionen rechnet die Integration die Leistung jetzt mit U × I × 3 (bzw. × √3, wenn die WP ≈ 400 V meldet). Ob der Stromzähler der WP nur eine Phase zählt, erkennt sie selbst und rechnet dann auch die kWh hoch – damit stimmen COP und JAZ. Siehe [3-phasige Modelle](#3-phasige-modelle--3t). ⚠️ Noch nicht mit einem echten Zähler an einer 3T-Anlage bestätigt – Rückmeldungen willkommen.
@@ -269,7 +274,7 @@ Mit eigenem Zähler rechnen **alle** Werte damit: Strom/Wärme heute, Woche, Mon
 Die WP meldet über Modbus nur **eine** Spannung (Register 4381 „AC power voltage“) und **einen** Strom (4379 „Compressor input current“), auch bei den 3-phasigen Modellen – ein eigenes Leistungsregister gibt es laut Hofman-Modbus-Protokoll (TDB 24.11.2025) nicht. U × I wäre dort nur etwa ein Drittel der echten Leistung. Ist in den Optionen ein Modell mit **„-3T“** gewählt, rechnet die Integration:
 
 - **Leistung:** U × I × 3 (meldet die WP ≈ 230 V Phasenspannung) bzw. × √3 (meldet sie ≈ 400 V Leiterspannung), dann wie bisher × Abgleichfaktor.
-- **Stromzähler der WP (kWh, damit COP/JAZ):** Die Integration vergleicht laufend, was der WP-Zähler zählt, mit U × I einer Phase. Liegt das Verhältnis bei ≈ 1, zählt die WP nur eine Phase → ihre kWh werden ebenfalls × 3 (bzw. × √3) gerechnet. Liegt es bei ≈ 3, zählt sie schon alle Phasen → die kWh bleiben, wie sie sind. Solange noch keine 2 kWh verglichen sind, gilt × 3.
+- **Stromzähler der WP (kWh, damit COP/JAZ):** Die Integration vergleicht laufend, was der WP-Zähler zählt, mit U × I einer Phase. Liegt das Verhältnis bei ≈ 1, zählt die WP nur eine Phase → ihre kWh werden ebenfalls × 3 (bzw. × √3) gerechnet. Liegt es bei ≈ 3, zählt sie schon alle Phasen → die kWh bleiben, wie sie sind. Solange noch keine 2 kWh verglichen sind, gilt × 3. Ein Wechsel dieses Faktors (z. B. Modell umgestellt) wirkt auf die kWh erst ab dem nächsten Tageszähler der WP (ab 1.3.4), damit „Strom heute“ nicht springt.
 - Am Sensor **„Leistung elektrisch“** stehen als Attribute `phasen`, `phasenfaktor`, `wp_stromzaehler_faktor` und `zaehler_verhaeltnis` – damit lässt sich prüfen, was gerechnet wird.
 
 Wer einen eigenen 3-phasigen Zähler hat (Shelly 3EM, Pro 3EM, geeichter Zähler), sollte ihn oben wählen – dann zählt dessen Messung, egal was die WP meldet. Alle anderen Modelle rechnen wie bisher einphasig.
@@ -302,7 +307,7 @@ Wer die ältere Version mit `packages/avarma.yaml` nutzt (Stand: Branch [`yaml-p
 
 | Reiter | Inhalt |
 |---|---|
-| **Arbeitsstatus** | Display-Nachbau, Hauptbild, EIN/AUS, Betriebsart, Nachtmodus, **Leistung jetzt** (W, kW, COP jetzt), Takte, Status, Verläufe |
+| **Arbeitsstatus** | Display-Nachbau, Hauptbild, EIN/AUS, Betriebsart, Nachtmodus, **Leistung jetzt** (W, kW, COP jetzt), Takte, Status, Verläufe, ganz unten **Wärmeleistung** und **Außen/TOut** der letzten 7 Tage (Stundenmittel) |
 | **Takte & Energie** | Leistung jetzt, Starts Tag/Woche/Monat/Jahr/gesamt, Ø Laufzeit, Start/Stopp-Aufzeichnung, Energie, COP, JAZ |
 | **PV** | *optional*: Woher kommt der Strom der WP – PV, Akku, Netz; jetzt, Heute/Woche/Monat/Jahr, je Tag und je Monat (ohne Netz-Sensor nur ein Einrichtungshinweis) |
 | **Einsparungen** | Heizkosten der WP (mit PV: mit/ohne PV und Ersparnis durch PV) und Ersparnis gegenüber Heizöl, Gas, Pellets, Stückholz; Jahresübersicht, **Heizwärmebedarf**, Diagramme je Monat und Jahr, CO₂; Preise und Angaben zum Haus eintragen |
