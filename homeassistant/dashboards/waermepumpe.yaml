@@ -905,18 +905,20 @@ views:
       grid_options:
         columns: 12
       content: |-
-        {% set e = 'sensor.wp_leistung_elektrisch' %}{% set p = states(e)|float(-1) %}{% set th = states('sensor.wp_thermische_leistung')|float(0) %}{% set f = state_attr(e, 'faktor') %}{% set cop = states('sensor.wp_cop_aktuell') %}| | |
+        {% set e = 'sensor.wp_leistung_elektrisch' %}{% set p = states(e)|float(-1) %}{% set th = states('sensor.wp_thermische_leistung')|float(0) %}{% set f = state_attr(e, 'faktor') %}{% set ab = state_attr(e, 'abgleich_mit') %}{% set cop = states('sensor.wp_cop_aktuell') %}| | |
         |:--|--:|
         | ⚡ Leistung elektrisch | **{{ p | round(0) | int if p >= 0 else '–' }} W** |
-        | Scheinleistung U × I | {{ state_attr(e, 'scheinleistung_va') or '–' }} VA |
-        | Abgleich mit WP-Zähler | {{ ('%.3f' | format(f)) | replace('.', ',') if f else 'läuft noch' }} |
-        | 🔥 Leistung thermisch | {{ ('%.2f' | format(th)) | replace('.', ',') }} kW |
+        {% if ab %}| Scheinleistung U × I | {{ state_attr(e, 'scheinleistung_va') or '–' }} VA |
+        {% set uq = state_attr(e, 'spannung_quelle') %}| Spannung | {{ state_attr(e, 'spannung_v') or '–' }} V{{ ' (fest)' if uq == 'fest' else ' (eigener Sensor, WP: ' ~ state_attr(e, 'spannung_wp_v') ~ ' V)' if uq == 'sensor' else ' (WP)' }} |
+        | Abgleich mit {{ ab }} | {{ ('%.3f' | format(f)) | replace('.', ',') if f else 'läuft noch' }} |
+        {% else %}| Quelle | eigener Zähler |
+        {% endif %}| 🔥 Leistung thermisch | {{ ('%.2f' | format(th)) | replace('.', ',') }} kW |
         | COP aktuell | {{ cop | replace('.', ',') if cop not in ['unknown', 'unavailable', 'None'] else '–' }} |
         {% if state_attr(e, 'jetzt_netz_w') is not none %}| ☀️ davon PV | {{ state_attr(e, 'jetzt_pv_w') }} W |
         {% if states('sensor.wp_strom_aus_akku_heute') not in ['unknown', 'unavailable'] %}| 🔋 davon Akku | {{ state_attr(e, 'jetzt_akku_w') }} W |
         {% endif %}| 🔌 davon Netz | {{ state_attr(e, 'jetzt_netz_w') }} W |
         {% endif %}
-        <small>Die WP meldet Spannung und Strom; U × I ist die Scheinleistung. Der Faktor gleicht sie laufend mit dem Stromzähler der WP ab, damit Watt und kWh zusammenpassen. Herkunft wie bei den kWh: Netz zuerst, dann Akku, Rest PV.</small>
+        <small>{% if not ab %}Elektrische Leistung vom eigenen Zähler ({{ state_attr(e, 'quelle') }}). {% elif ab == 'eigener Zähler' %}Die WP meldet Spannung und Strom; U × I ist die Scheinleistung. Der Faktor gleicht sie laufend mit deinem eigenen Stromzähler ab, damit Watt und kWh zusammenpassen. {% else %}Die WP meldet Spannung und Strom; U × I ist die Scheinleistung. Der Faktor gleicht sie laufend mit dem Stromzähler der WP ab, damit Watt und kWh zusammenpassen. {% endif %}Thermisch: {{ state_attr(e, 'quelle_waerme') or 'Durchfluss × Spreizung (WP)' }}. Herkunft wie bei den kWh: Netz zuerst, dann Akku, Rest PV.</small>
     - type: tile
       entity: binary_sensor.wp_kaltemittel_alarm
       name: Kältemittel-Leck (R290)
@@ -2256,12 +2258,12 @@ views:
         columns: 4
     - type: markdown
       content: |-
-        {% set run = is_state('binary_sensor.wp_kompressor_lauft','on') %}{% set ts = states('sensor.wp_sauggas_ts')|float(0) %}{% set ty = states('sensor.wp_ty_kaltemittel_flussig')|float(0) %}{% set tl = states('sensor.wp_verdampfungstemperatur')|float(0) %}{% set th = states('sensor.wp_kondensationstemperatur')|float(0) %}{% set ta = states('sensor.wp_aussentemperatur')|float(0) %}{% set vl = states('sensor.wp_vorlauf_tout')|float(0) %}{% set rl = states('sensor.wp_rucklauf_tin')|float(0) %}{% macro amp(v, g1, y1, y2, r2) %}{% if v < g1 %}🔴{% elif v < y1 %}🟡{% elif v <= y2 %}🟢{% elif v <= r2 %}🟡{% else %}🔴{% endif %}{% endmacro %}## Kältekreis-Ampel
+        {% set run = is_state('binary_sensor.wp_kompressor_lauft','on') %}{% set ts = states('sensor.wp_sauggas_ts')|float(0) %}{% set ty = states('sensor.wp_ty_kaltemittel_flussig')|float(0) %}{% set tl = states('sensor.wp_verdampfungstemperatur')|float(0) %}{% set th = states('sensor.wp_kondensationstemperatur')|float(0) %}{% set sh_s = states('sensor.wp_uberhitzung_soll')|float(2) %}{% set sh_p = state_attr('sensor.wp_uberhitzung_soll', 'parameter') or 'P92–P94' %}{% set ta = states('sensor.wp_aussentemperatur')|float(0) %}{% set vl = states('sensor.wp_vorlauf_tout')|float(0) %}{% set rl = states('sensor.wp_rucklauf_tin')|float(0) %}{% macro amp(v, g1, y1, y2, r2) %}{% if v < g1 %}🔴{% elif v < y1 %}🟡{% elif v <= y2 %}🟢{% elif v <= r2 %}🟡{% else %}🔴{% endif %}{% endmacro %}## Kältekreis-Ampel
         {% if not run %}> ℹ️ **Der Kompressor steht.** Die Kennwerte sind nur im Betrieb aussagekräftig – im Stillstand gleichen sich die Drücke an. Die Tabelle zeigt deshalb nur Werte, wenn der Kompressor läuft.
 
         {% endif %}| Kennwert | Formel | aktuell | Richtwert | |
         |---|---|---:|---|:-:|
-        {% if run %}| **Überhitzung** | Ts − TL | {{ (ts-tl)|round(1) }} K | 2 … 8 K | {{ amp(ts-tl, 1, 2, 8, 12) }} |
+        {% if run %}| **Überhitzung** | Ts − TL | {{ (ts-tl)|round(1) }} K | Soll {{ sh_s|round(1) }} K ({{ sh_p }}), −1 … +3 K | {{ amp(ts-tl-sh_s, -2, -1, 3, 6) }} |
         | **Unterkühlung** | TH − Ty | {{ (th-ty)|round(1) }} K | 1 … 8 K | {{ amp(th-ty, 0, 1, 8, 12) }} |
         | **Temperaturhub** | TH − TL | {{ (th-tl)|round(1) }} K | ≤ 40 K | {{ amp(th-tl, -99, -99, 40, 50) }} |
         | **Abstand Luft → Verdampfung** | Außen − TL | {{ (ta-tl)|round(1) }} K | 3 … 10 K | {{ amp(ta-tl, 1, 3, 10, 14) }} |
@@ -2312,9 +2314,9 @@ views:
 
         **TH – Kondensationstemperatur.** Bei dieser Temperatur wird das Kältemittel im Plattenwärmetauscher wieder flüssig und gibt dabei die Wärme ans Heizwasser ab. Sie liegt **etwas über dem Vorlauf (TOut)**. Berechnet aus dem Hochdruck **Pd**.
 
-        **Überhitzung (Ts − TL).** Um so viel ist das Sauggas wärmer als der Siedepunkt, bevor es in den Verdichter geht. Das Expansionsventil (EEV) regelt darauf.
-        - **zu niedrig (< 2 K):** Gefahr, dass flüssiges Kältemittel in den Verdichter gelangt („Nasslaufen“) – schädlich für den Verdichter.
-        - **zu hoch (> 10 K):** Verdampfer wird schlecht genutzt, Heißgas wird sehr heiß. Hinweise auf zu wenig Kältemittel (Leck!) oder ein zu weit geschlossenes EEV.
+        **Überhitzung (Ts − TL).** Um so viel ist das Sauggas wärmer als der Siedepunkt, bevor es in den Verdichter geht. Das Expansionsventil (EEV) regelt auf den **Sollwert der WP** (P92–P94 je nach Außentemperatur, P96 ab 25 °C, P95 beim Kühlen). Hofman stellt ihn **je Modell** verschieden ein – z. B. 9 kW 2–2,5 K, viele 3-phasige Modelle nur **0,5 K**. Die Ampel bewertet deshalb die Abweichung vom eingestellten Soll, nicht einen festen Bereich.
+        - **deutlich unter Soll:** Gefahr, dass flüssiges Kältemittel in den Verdichter gelangt („Nasslaufen“) – schädlich für den Verdichter.
+        - **deutlich über Soll (> 6 K darüber):** Verdampfer wird schlecht genutzt, Heißgas wird sehr heiß. Hinweise auf zu wenig Kältemittel (Leck!) oder ein zu weit geschlossenes EEV.
 
         **Unterkühlung (TH − Ty).** Um so viel ist das flüssige Kältemittel nach dem Wärmetauscher kälter als der Kondensationspunkt.
         - **sehr klein (< 1 K):** eher zu wenig Kältemittel – zusammen mit hoher Überhitzung ein typisches Zeichen für einen Kältemittelverlust.

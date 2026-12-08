@@ -28,6 +28,8 @@ from .const import (
     DEFAULT_PORT, DEFAULT_SCAN, DEFAULT_SLAVE, DOMAIN,
     CONF_STROM_AMPERE, CONF_STROM_LEISTUNG, CONF_STROM_QUELLE, CONF_STROM_ZAEHLER, CONF_VERGLEICH,
     CONF_WAERME_LEISTUNG, CONF_WAERME_QUELLE, CONF_WAERME_ZAEHLER, QUELLE_EXT, QUELLE_WP,
+    CONF_SPANNUNG_QUELLE, CONF_SPANNUNG_SENSOR, CONF_SPANNUNG_WERT, SPANNUNG_FEST, SPANNUNG_SENSOR, SPANNUNG_STANDARD,
+    SPANNUNG_WP,
 )
 from .params import MODELLE, MODELL_STANDARD
 from .modbus import PROTO_RTU_OVER_TCP, PROTO_TCP, AvarmaModbus, ModbusError
@@ -37,6 +39,8 @@ PROTO_SEL = selector.SelectSelector(selector.SelectSelectorConfig(
 
 QUELLE_SEL = selector.SelectSelector(selector.SelectSelectorConfig(
     options=[QUELLE_WP, QUELLE_EXT], translation_key="quelle", mode=selector.SelectSelectorMode.LIST))
+SPANNUNG_SEL = selector.SelectSelector(selector.SelectSelectorConfig(
+    options=[SPANNUNG_WP, SPANNUNG_SENSOR, SPANNUNG_FEST], translation_key="spannung", mode=selector.SelectSelectorMode.LIST))
 
 
 async def _test(host: str, port: int, slave: int, proto: str) -> str | None:
@@ -114,6 +118,8 @@ class AvarmaOptionsFlow(OptionsFlow):
             elif any(zaehler.get(q) == QUELLE_EXT and not zaehler.get(z)
                      for q, z in ((CONF_STROM_QUELLE, CONF_STROM_ZAEHLER), (CONF_WAERME_QUELLE, CONF_WAERME_ZAEHLER))):
                 errors["base"] = "zaehler_noetig"
+            elif zaehler.get(CONF_SPANNUNG_QUELLE) == SPANNUNG_SENSOR and not zaehler.get(CONF_SPANNUNG_SENSOR):
+                errors["base"] = "spannung_noetig"
             else:
                 return self.async_create_entry(data={**user_input, **zaehler, CONF_PAGES_KNOWN: list(PAGES)})
             user_input = {**user_input, **zaehler}
@@ -147,7 +153,8 @@ class AvarmaOptionsFlow(OptionsFlow):
                                                     else _wetter_vorschlag(self.hass)}):
                 selector.EntitySelector(selector.EntitySelectorConfig(domain="weather")),
             vol.Required(SEC_ZAEHLER): section(_zaehler_schema(o), {"collapsed": not (
-                o.get(CONF_STROM_QUELLE) == QUELLE_EXT or o.get(CONF_WAERME_QUELLE) == QUELLE_EXT or errors)}),
+                o.get(CONF_STROM_QUELLE) == QUELLE_EXT or o.get(CONF_WAERME_QUELLE) == QUELLE_EXT
+        or o.get(CONF_SPANNUNG_QUELLE, SPANNUNG_WP) != SPANNUNG_WP or errors)}),
         })
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
 
@@ -159,16 +166,26 @@ def _zaehler_schema(o: dict) -> vol.Schema:
     """Womit gerechnet wird: Werte der WP oder eigene Zähler (Strom: Shelly EM, Modbus/SML; Wärmemengenzähler)."""
     energie = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="energy"))
     leistung = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power"))
+    # Strom: mehrere wählbar (z. B. die drei Phasen eines Shelly 3EM), werden addiert
+    energie_n = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="energy", multiple=True))
+    leistung_n = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True))
     ampere = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="current"))
 
     def opt(key, sel):
-        return {vol.Optional(key, description={"suggested_value": o.get(key)}): sel}
+        v = o.get(key)
+        if getattr(sel, "config", {}).get("multiple") and isinstance(v, str):
+            v = [v]  # bisher eine Entität gespeichert
+        return {vol.Optional(key, description={"suggested_value": v}): sel}
 
     return vol.Schema({
         vol.Required(CONF_STROM_QUELLE, default=o.get(CONF_STROM_QUELLE, QUELLE_WP)): QUELLE_SEL,
-        **opt(CONF_STROM_ZAEHLER, energie), **opt(CONF_STROM_LEISTUNG, leistung), **opt(CONF_STROM_AMPERE, ampere),
+        **opt(CONF_STROM_ZAEHLER, energie_n), **opt(CONF_STROM_LEISTUNG, leistung_n), **opt(CONF_STROM_AMPERE, ampere),
         vol.Required(CONF_WAERME_QUELLE, default=o.get(CONF_WAERME_QUELLE, QUELLE_WP)): QUELLE_SEL,
         **opt(CONF_WAERME_ZAEHLER, energie), **opt(CONF_WAERME_LEISTUNG, leistung),
+        vol.Required(CONF_SPANNUNG_QUELLE, default=o.get(CONF_SPANNUNG_QUELLE, SPANNUNG_WP)): SPANNUNG_SEL,
+        **opt(CONF_SPANNUNG_SENSOR, selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="voltage"))),
+        vol.Required(CONF_SPANNUNG_WERT, default=o.get(CONF_SPANNUNG_WERT, SPANNUNG_STANDARD)): selector.NumberSelector(
+            selector.NumberSelectorConfig(min=100, max=450, step=1, unit_of_measurement="V", mode=selector.NumberSelectorMode.BOX)),
         vol.Required(CONF_VERGLEICH, default=o.get(CONF_VERGLEICH, False)): bool,
     })
 

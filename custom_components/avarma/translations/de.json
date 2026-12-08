@@ -36,7 +36,7 @@
         "title": "Optionen",
         "description": "Der Techniker-Code wird nur lokal in Home Assistant gespeichert. ⚠️ Techniker-Parameter sind gefährlich – nur ändern, wenn du genau weißt, was sie bewirken.",
         "data": {
-          "modell": "Modell der Wärmepumpe (für die Werkseinstellungen in der Spalte „Werk“ und die Frequenzgrenzen der Übergangszeit)",
+          "modell": "Modell der Wärmepumpe (für die Werkseinstellungen in der Spalte „Werk“, die Frequenzgrenzen der Übergangszeit und – bei „-3T“ – die Leistung aus drei Phasen)",
           "tech_code": "Techniker-Code (leer = Techniker-Parameter gesperrt)",
           "tech_switch": "Techniker-Freigabe per Schalter erlauben (gespeicherter Code, ohne Eintippen)",
           "notify_service": "Push-Benachrichtigung an (z. B. notify.mobile_app_mein_handy, leer = keine)",
@@ -54,16 +54,19 @@
         "sections": {
           "zaehler": {
             "name": "Eigene Zähler (Strom, Wärmemenge)",
-            "description": "Ohne eigene Zähler rechnet die Integration mit den Werten der Wärmepumpe (Stromzähler der WP, Wärme aus Durchfluss × Spreizung). Mit einem eigenen Zähler (z. B. Shelly EM, geeichter Zähler über Modbus oder Infrarot-Lesekopf, Wärmemengenzähler) rechnen alle Seiten, COP, JAZ, PV-Anteil und Einsparungen mit diesem. Beim Umstellen übernimmt er die bisherigen Werte von heute, Monat und Jahr der WP und zählt ab dann selbst weiter.",
+            "description": "Ohne eigene Zähler rechnet die Integration mit den Werten der Wärmepumpe (Stromzähler der WP, Wärme aus Durchfluss × Spreizung). Mit einem eigenen Zähler (z. B. Shelly EM, geeichter Zähler über Modbus oder Infrarot-Lesekopf, Wärmemengenzähler) rechnen alle Seiten, COP, JAZ, PV-Anteil und Einsparungen mit diesem. Beim Umstellen übernimmt er die bisherigen Werte von heute, Monat und Jahr der WP und zählt ab dann selbst weiter. Die Spannung für U × I kann statt des (oft zu niedrigen) internen Werts der WP von einem eigenen Sensor oder als fester Wert kommen; die kWh der WP werden dann ab dem nächsten Tag im selben Verhältnis korrigiert.",
             "data": {
               "strom_quelle": "Strom: rechnen mit",
-              "strom_zaehler": "Strom: eigener Zähler (Zählerstand in kWh oder Wh)",
-              "strom_leistung": "Strom: eigene Leistung (W, optional – sonst U × I der WP)",
+              "strom_zaehler": "Strom: eigener Zähler (Zählerstand in kWh oder Wh; mehrere werden addiert, z. B. die drei Phasen eines Shelly 3EM)",
+              "strom_leistung": "Strom: eigene Leistung (W, optional – mehrere werden addiert; sonst U × I der WP)",
               "strom_ampere": "Strom: eigene Stromstärke (A, optional – ersetzt „Kompressor Strom“ im Dashboard)",
               "waerme_quelle": "Wärme: rechnen mit",
               "waerme_zaehler": "Wärme: Wärmemengenzähler (Zählerstand in kWh, Wh oder MWh)",
               "waerme_leistung": "Wärme: Wärmeleistung des Zählers (W/kW, optional – sonst Durchfluss × Spreizung der WP)",
-              "wp_vergleich": "In den Graphen (Energie pro Tag, Leistung, Strom) zusätzlich die Werte der WP zeigen"
+              "wp_vergleich": "In den Graphen (Energie pro Tag, Leistung, Strom) zusätzlich die Werte der WP zeigen",
+              "spannung_quelle": "Spannung für U × I",
+              "spannung_sensor": "Spannung: eigener Sensor (V, z. B. Shelly oder Zähler; bei 3-phasig die Phasenspannung ≈ 230 V)",
+              "spannung_wert": "Spannung: fester Wert (V)"
             }
           }
         }
@@ -71,7 +74,8 @@
     },
     "error": {
       "uz_code_noetig": "Die Übergangszeit ist eingeschaltet. Ohne Techniker-Code könnte sie die Normalwerte nicht zurückschreiben – bitte zuerst auf der Seite „Übergangszeit“ ausschalten (und warten, bis „Normalwerte – alle Werte passen“ steht).",
-      "zaehler_noetig": "Eigene Zähler: Für „eigener Zähler“ bitte einen Zähler auswählen."
+      "zaehler_noetig": "Eigene Zähler: Für „eigener Zähler“ bitte einen Zähler auswählen.",
+      "spannung_noetig": "Spannung: Für „eigener Sensor“ bitte einen Spannungssensor auswählen."
     }
   },
   "selector": {
@@ -85,6 +89,13 @@
       "options": {
         "wp": "Werte der Wärmepumpe",
         "extern": "eigener Zähler"
+      }
+    },
+    "spannung": {
+      "options": {
+        "wp": "intern von der Wärmepumpe",
+        "sensor": "eigener Sensor",
+        "fest": "fester Wert"
       }
     }
   }

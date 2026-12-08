@@ -208,11 +208,41 @@ def _cop_now(c):
     return round(_thermal_kw(c) * 1000 / p, 2)
 
 
+def _sh_soll(c) -> tuple[float | None, int | None]:
+    """Eingestellte Soll-Überhitzung (Sauggas) der WP und welcher Parameter gerade gilt.
+
+    Heizen nach Außentemperatur: P92 (≤ −5 °C), P93 (−5…5 °C), P94 (5…25 °C), P96 (≥ 25 °C); Kühlen: P95.
+    Werkseitig je Modell verschieden (z. B. 9 kW 2–2,5 K, viele 3T-Modelle 0,5 K).
+    """
+    if c.u(4097) in (4, 5):
+        p = 95
+    else:
+        t = c.s(4360)
+        if t is None:
+            return None, None
+        t /= 10
+        p = 92 if t <= -5 else 93 if t < 5 else 94 if t < 25 else 96
+    v = c.s(addr(p))
+    return (None if v is None else v / 10), p
+
+
 def _power_attrs(c):
-    va, pf = c.apparent_power(), c.power_factor
+    va = c.apparent_power()
+    pf, abgleich = c.leistung_abgleich()
     cfg = c.ext_cfg("strom")
-    return {"quelle": cfg["p"] if cfg and cfg["p"] else "WP (U × I)", "scheinleistung_va": None if va is None else round(va), "faktor": None if pf is None else round(pf, 3),
-            "abgleich_kwh": round(c.acc.get("pf_m", 0.0), 1),
+    q = cfg["p"] if cfg and cfg["p"] else None
+    q = (" + ".join(q) if isinstance(q, list) else q) or ("WP (U × I)" if c.phasen == 1 else "WP (U × I × Phasenfaktor)")
+    wc = c.ext_cfg("waerme")
+    wa = c.waerme_abgleich
+    wq = (("Wärmemengenzähler" if wc["p"] else f"Durchfluss × Spreizung (WP) × {wa:.3f} (Abgleich mit Wärmemengenzähler)".replace(".", ",")
+           if wa else "Durchfluss × Spreizung (WP), Abgleich mit Wärmemengenzähler läuft noch") if wc else "Durchfluss × Spreizung (WP)")
+    r = c.zaehler_verhaeltnis
+    return {"quelle": q, "quelle_waerme": wq, "scheinleistung_va": None if va is None else round(va), "faktor": None if pf is None else round(pf, 3), "abgleich_mit": abgleich,
+            "spannung_v": None if c.spannung is None else round(c.spannung, 1), "spannung_quelle": c.spannung_quelle,
+            "spannung_wp_v": c.u(4381), "spannung_kwh_faktor": round(c.spannung_tag_faktor, 3),
+            "abgleich_kwh": round(c.acc.get("pf_m", 0.0), 1), "phasen": c.phasen,
+            "phasenfaktor": round(c.phasen_faktor, 3), "wp_stromzaehler_faktor": round(c.strom_faktor, 3),
+            "zaehler_verhaeltnis": None if r is None else round(r, 3),
             **{f"jetzt_{k}_w": v for k, v in (c.power_sources() or {}).items()}}
 
 
@@ -285,6 +315,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         if key in FIXED_IDS:
             ent.pin(FIXED_IDS[key])
         ents.append(ent)
+    ent = CalcSensor(c, "ueberhitzung_soll", "Überhitzung Soll", lambda c: _sh_soll(c)[0], "K", None, MS,
+                     "mdi:thermometer-check", attrs=lambda c: {"parameter": f"P{_sh_soll(c)[1]}" if _sh_soll(c)[1] else None})
+    ent.pin("sensor.wp_uberhitzung_soll")
+    ents.append(ent)
     ent = CalcSensor(c, "leistung_el", "Leistung elektrisch", lambda c: c.electric_power(), "W",
                      SensorDeviceClass.POWER, MS, "mdi:flash", attrs=_power_attrs)
     ent.pin("sensor.wp_leistung_elektrisch")  # einheitlich wp_…, auch bei umbenanntem Gerät

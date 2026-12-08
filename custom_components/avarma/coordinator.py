@@ -89,6 +89,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self._gbuf: list[tuple[float, bool, float | None, float]] = []  # (dt s, Kompressor an, Netzbezug W, Akku-Entladung W)
         self._g_ts: float | None = None
         self._ui_ts: float | None = None
+        self._th_ts: float | None = None
         self._saved_at = 0.0
 
     # ------------------------------------------------------------ Register
@@ -184,14 +185,19 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         """Energie heute in kWh – aus dem gewählten eigenen Zähler (Optionen), sonst bzw. mit wp=True von der WP."""
         if not wp and self.ext(kind):
             return self._ext_val(kind, "heute")
-        return self._esum(5120 if kind == "waerme" else 5254 if kind == "strom" else 5187, 24)
+        v = self._esum(5120 if kind == "waerme" else 5254 if kind == "strom" else 5187, 24)
+        return None if v is None else round(v * self._ef(kind), 2)
+
+    def _ef(self, kind: str) -> float:
+        """Faktor für die Energiezähler der WP: nur Strom – 3-phasige Modelle (strom_faktor) und eigene Spannung (je Tag fest)."""
+        return self.strom_faktor * self.spannung_tag_faktor if kind == "strom" else 1
 
     def energy_month_display(self, kind: str, wp: bool = False) -> float | None:
         if not wp and self.ext(kind):
             return self._ext_val(kind, "monat")
         # Die Tageswerte der WP enthalten nur abgeschlossene Tage -> heute (Stundenwerte) addieren
         days, today = self._esum({"waerme": 5144, "strom": 5278, "ren": 5211}[kind], 31), self.energy_today(kind, True)
-        return None if days is None or today is None else round(days + today, 1)
+        return None if days is None or today is None else round(days * self._ef(kind) + today, 1)
 
     def _week_from_days(self, d0: int, now: datetime) -> float:
         """Summe der Tageswerte dieser Woche (nur Tage im laufenden Monat)."""
@@ -209,7 +215,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             return None
         months = [s16(v) / 10 for v in months]
         cur = months[dt_util.now().month - 1]
-        return round(sum(months) - cur + max(cur, days) + (self.energy_today(kind, True) or 0), 1)
+        return round((sum(months) - cur + max(cur, days)) * self._ef(kind) + (self.energy_today(kind, True) or 0), 1)
 
     # ------------------------------------------------------------ Eigene Zähler (Strom, Wärmemenge)
     def ext_cfg(self, kind: str) -> dict[str, str | None] | None:
@@ -237,7 +243,11 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         v = x.get(field) if x.get("aktiv") else None
         return None if v is None else round(v, 2)
 
-    def _ext_kwh(self, entity_id: str) -> float | None:
+    def _ext_kwh(self, entity_id: str | list[str]) -> float | None:
+        """Zählerstand in kWh; bei mehreren Entitäten (z. B. die drei Phasen eines Shelly 3EM) die Summe."""
+        if isinstance(entity_id, list):
+            vals = [self._ext_kwh(e) for e in entity_id]
+            return None if not vals or None in vals else sum(vals)
         st = self.hass.states.get(entity_id)
         try:
             v = float(st.state)
@@ -274,6 +284,8 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                            self.energy_year(kind, True))
                 if h is None or m is None or y is None:
                     continue  # erst wenn die WP-Zähler gelesen sind
+                pk = "pfx" if kind == "strom" else "pwx"  # neuer Zähler: Abgleich (U × I bzw. Durchfluss × Spreizung) neu
+                self.acc[f"{pk}_m"], self.acc[f"{pk}_ui"] = 0.0, 0.0
                 xs[kind] = {"aktiv": True, "entity": cfg["e"], "last": v, "heute": h, "monat": m, "jahr": y,
                             "tag": day, "monat_key": day[:7], "jahr_key": day[:4], "wp_sum": wp_sum,
                             "seit": now.isoformat(timespec="minutes"), "monate": (x or {}).get("monate", {})}
@@ -285,6 +297,8 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                 x["monat"] = round(x["monat"] + d, 4)
                 x["jahr"] = round(x["jahr"] + d, 4)
                 x.setdefault("monate", {})[x["monat_key"]] = round(x["monat"], 2)
+                pk = "pfx" if kind == "strom" else "pwx"
+                self.acc[f"{pk}_m"] = round(self.acc.get(f"{pk}_m", 0.0) + d, 4)
             if x["tag"] != day:
                 wp_reset = wp_sum is not None and x.get("wp_sum") is not None and wp_sum < x["wp_sum"] - 0.05
                 if wp_reset or now.hour > 0 or now.minute >= 30:
@@ -407,6 +421,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
 
         # Wärme/Strom Woche, Monat, Jahr (aus "heute", das täglich auf 0 springt)
         self._track_ext(now)
+        self._track_spannung(now)
         for kind in ("waerme", "strom", "ren"):
             src = self.energy_today(kind)
             if src is None:
@@ -430,13 +445,14 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                     acc[f"e_{k}_key"], acc[f"e_{k}"] = key, start
                 else:
                     acc[f"e_{k}"] = round(acc[f"e_{k}"] + delta, 2)
-        wp_s = self.energy_today("strom", True)  # Abgleich U × I immer mit dem Stromzähler der WP
+        wp_s = self._esum(5254, 24)  # Abgleich U × I immer mit dem Stromzähler der WP (roh, ohne Phasenfaktor)
         if wp_s is not None:
             pl = acc.get("pf_last", acc.get("e_strom_last") if acc.get("e_strom_src", "wp") == "wp" else None)
             if pl is not None:
                 acc["pf_m"] = round(acc.get("pf_m", 0.0) + (wp_s - pl if wp_s >= pl else wp_s), 3)
             acc["pf_last"] = wp_s
         self._track_power_factor(ts)
+        self._track_waerme_abgleich(ts)
         self._track_grid(now, ts, running)
         self._track_ledger(now)
         self._track_days(now)
@@ -445,11 +461,98 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
 
     # ------------------------------------------------------------ Elektrische Leistung
     def apparent_power(self) -> float | None:
-        """Scheinleistung U × I in VA (Netzspannung 4381, Strom 4379)."""
-        u, i = self.u(4381), self.u(4379)
+        """Scheinleistung U × I in VA (Spannung nach Optionen, Strom 4379), bei 3-phasigen Modellen × Phasenfaktor."""
+        u, i = self.spannung, self.u(4379)
         if u is None or i is None:
             return None
-        return u * i / 10
+        return u * i / 10 * self.phasen_faktor
+
+    # ------------------------------------------------------------ Spannung (WP, eigener Sensor, fester Wert)
+    @property
+    def spannung_quelle(self) -> str:
+        return self.entry.options.get(_const.CONF_SPANNUNG_QUELLE, _const.SPANNUNG_WP)
+
+    @property
+    def spannung(self) -> float | None:
+        """Spannung für U × I in V. Eigener Sensor nicht verfügbar → Wert der WP."""
+        o, q = self.entry.options, self.spannung_quelle
+        if q == _const.SPANNUNG_FEST:
+            return float(o.get(_const.CONF_SPANNUNG_WERT) or _const.SPANNUNG_STANDARD)
+        if q == _const.SPANNUNG_SENSOR:
+            st = self.hass.states.get(o.get(_const.CONF_SPANNUNG_SENSOR) or "")
+            try:
+                v = float(st.state)
+            except (AttributeError, TypeError, ValueError):
+                v = None
+            if v is not None and v > 50:
+                return v
+        return self.u(4381)
+
+    @property
+    def spannung_faktor(self) -> float:
+        """Eigene Spannung ÷ Spannung der WP jetzt (1 bei „WP intern“)."""
+        u, uw = self.spannung, self.u(4381)
+        if self.spannung_quelle == _const.SPANNUNG_WP or not u or not uw:
+            return 1
+        return u / uw
+
+    @property
+    def spannung_tag_faktor(self) -> float:
+        """Spannungskorrektur für die kWh der WP – je Tag fest (Mittel des Vortags), damit „heute“ nie zurückspringt.
+
+        Annahme: Die WP zählt ihre kWh mit der eigenen (zu niedrigen) Spannung. Am ersten Tag nach dem Umstellen gilt 1.
+        """
+        if self.spannung_quelle == _const.SPANNUNG_WP:
+            return 1
+        return (self.acc.get("uk_tag") or [None, 1])[1]
+
+    def _track_spannung(self, now: datetime) -> None:
+        acc, day = self.acc, period_key("day", now)
+        if self.spannung_quelle == _const.SPANNUNG_WP:
+            acc.pop("uk_tag", None)
+            acc.pop("uk_sum", None)
+            return
+        s = acc.setdefault("uk_sum", [0.0, 0])
+        if self.compressor_running and self.spannung_quelle != _const.SPANNUNG_WP and self.u(4381):
+            s[0], s[1] = s[0] + self.spannung_faktor, s[1] + 1
+        tag = acc.get("uk_tag")
+        if tag is None:
+            acc["uk_tag"] = [day, 1.0]  # erster Tag: noch keine Korrektur (sonst Sprung in „heute“)
+        elif tag[0] != day and (now.hour > 0 or now.minute >= 30):  # nach dem Tagesreset der WP-Zähler (≈ 00:15)
+            f = round(s[0] / s[1], 3) if s[1] >= 60 else tag[1]
+            acc["uk_tag"], acc["uk_sum"] = [day, min(max(f, 0.8), 1.25)], [0.0, 0]
+
+    # ------------------------------------------------------------ 3-phasige Modelle („-3T“)
+    @property
+    def phasen(self) -> int:
+        return 3 if self.modell.endswith("-3T") else 1
+
+    @property
+    def phasen_faktor(self) -> float:
+        """Die WP meldet Spannung und Strom nur einer Phase: × 3 bei Phasenspannung (≈ 230 V), × √3 bei Leiterspannung (≈ 400 V)."""
+        if self.phasen == 1:
+            return 1
+        u = self.spannung
+        return 3 ** 0.5 if u is not None and u > 300 else 3
+
+    @property
+    def zaehler_verhaeltnis(self) -> float | None:
+        """Stromzähler der WP ÷ (U × I einer Phase) über die Zeit; None, solange unter 2 kWh gezählt sind."""
+        m, ui = self.acc.get("pf_m", 0.0), self.acc.get("pf_ui", 0.0)
+        return None if m < 2 or ui <= 0 else m / ui
+
+    @property
+    def strom_faktor(self) -> float:
+        """Faktor für den Stromzähler der WP (kWh).
+
+        1-phasig: 1. 3-phasig: Zählt die WP alle Phasen, liegt das Verhältnis Zähler ÷ (U × I) deutlich über 1
+        (≈ 3 × Leistungsfaktor) – dann bleibt der Zähler, wie er ist. Liegt es bei ≈ 1, zählt sie nur eine Phase –
+        dann × Phasenfaktor. Solange noch zu wenig gezählt ist: × Phasenfaktor (Annahme).
+        """
+        if self.phasen == 1:
+            return 1
+        r = self.zaehler_verhaeltnis
+        return 1 if r is not None and r > 1.2 else self.phasen_faktor
 
     def _track_power_factor(self, ts: float) -> None:
         """Faktor Wirk-/Scheinleistung laufend am Stromzähler der WP abgleichen.
@@ -464,6 +567,12 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         if va is None or dt <= 0:
             return
         acc = self.acc
+        cfg = self.ext_cfg("strom")
+        if cfg and not cfg["p"]:  # eigener Stromzähler ohne eigene Leistung: U × I an diesem abgleichen
+            acc["pfx_ui"] = round(acc.get("pfx_ui", 0.0) + va * dt / 3_600_000, 4)
+            if acc.get("pfx_m", 0.0) >= 20:
+                acc["pfx_m"], acc["pfx_ui"] = acc["pfx_m"] / 2, acc["pfx_ui"] / 2
+        va /= self.phasen_faktor * self.spannung_faktor  # roh: U × I einer Phase mit der Spannung der WP
         acc["pf_ui"] = round(acc.get("pf_ui", 0.0) + va * dt / 3_600_000, 4)
         acc.setdefault("pf_m", 0.0)
         if acc["pf_m"] >= 20:
@@ -471,11 +580,16 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
 
     @property
     def power_factor(self) -> float | None:
-        """Wirk-/Scheinleistung (0,5…1); None, solange zu wenig gezählt wurde (unter 2 kWh)."""
-        m, ui = self.acc.get("pf_m", 0.0), self.acc.get("pf_ui", 0.0)
-        if m < 2 or ui <= 0:
+        """Wirk-/Scheinleistung (0,5…1); None, solange zu wenig gezählt wurde (unter 2 kWh).
+
+        Gezählt wird ungefaktort (U × I einer Phase gegen den Rohwert des WP-Zählers). Zählt die WP bei einem
+        3-phasigen Modell alle Phasen, steckt der Phasenfaktor im Verhältnis und wird herausgerechnet.
+        """
+        r = self.zaehler_verhaeltnis
+        if r is None:
             return None
-        return min(max(m / ui, 0.5), 1.0)
+        k = self.phasen_faktor / self.strom_faktor
+        return min(max(r / k, 0.5), 1.0)
 
     def electric_power(self, wp: bool = False) -> float | None:
         """Elektrische Leistung der WP in W: eigener Leistungssensor (Optionen), sonst Scheinleistung × Abgleichfaktor."""
@@ -486,18 +600,66 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         va = self.apparent_power()
         if va is None:
             return None
-        return round(va * (self.power_factor or 1.0))
+        return round(va * (self.leistung_abgleich()[0] or 1.0))
+
+    def leistung_abgleich(self) -> tuple[float | None, str | None]:
+        """Faktor für U × I und womit abgeglichen wird.
+
+        Eigener Stromzähler ohne eigene Leistung: am eigenen Zähler (ab 2 kWh, bis dahin am WP-Zähler).
+        Eigene Leistung gewählt: kein Abgleich (None, None).
+        """
+        cfg = self.ext_cfg("strom")
+        if cfg and cfg["p"]:
+            return None, None
+        if cfg:
+            m, ui = self.acc.get("pfx_m", 0.0), self.acc.get("pfx_ui", 0.0)
+            if m >= 2 and ui > 0:
+                return min(max(m / ui, 0.5), 1.0), "eigener Zähler"
+        return self.power_factor, "WP-Zähler"
 
     def thermal_kw(self, wp: bool = False) -> float | None:
-        """Wärmeleistung in kW: eigener Wärmemengenzähler (Optionen), sonst Durchfluss × Spreizung der WP."""
+        """Wärmeleistung in kW: Leistung des eigenen Wärmemengenzählers, sonst Durchfluss × Spreizung der WP
+        (mit Wärmemengenzähler ohne Leistung: am Zähler abgeglichen)."""
         cfg = None if wp else self.ext_cfg("waerme")
         if cfg and cfg["p"]:
             w = self._power_w(cfg["p"])
             return None if w is None else round(max(w, 0.0) / 1000, 2)
+        kw = self._thermal_raw()
+        if kw is None:
+            return None
+        f = self.waerme_abgleich if cfg else None
+        return round(kw * (f or 1.0), 2)
+
+    def _thermal_raw(self) -> float | None:
+        """Durchfluss × Spreizung der WP in kW."""
         q, vl, rl = self.u(4368), self.s(4366), self.s(4365)
         if q is None or vl is None or rl is None or -32768 in (vl, rl):
             return None
         return max(round((q / 10) * ((vl - rl) / 10) * 0.0698, 2), 0)
+
+    @property
+    def waerme_abgleich(self) -> float | None:
+        """Wärmemengenzähler ÷ (Durchfluss × Spreizung) über die Zeit (0,5…1,5); None unter 2 kWh oder ohne Zähler."""
+        cfg = self.ext_cfg("waerme")
+        m, ui = self.acc.get("pwx_m", 0.0), self.acc.get("pwx_ui", 0.0)
+        if not cfg or cfg["p"] or m < 2 or ui <= 0:
+            return None
+        return min(max(m / ui, 0.5), 1.5)
+
+    def _track_waerme_abgleich(self, ts: float) -> None:
+        """Wärmemengenzähler ohne eigene Leistung: Durchfluss × Spreizung über die Zeit aufsummieren (Gegenstück zu pwx_m)."""
+        last, self._th_ts = getattr(self, "_th_ts", None), ts
+        cfg = self.ext_cfg("waerme")
+        kw = self._thermal_raw()
+        if not cfg or cfg["p"] or kw is None or last is None:
+            return
+        dt = min(ts - last, 120)
+        if dt <= 0:
+            return
+        acc = self.acc
+        acc["pwx_ui"] = round(acc.get("pwx_ui", 0.0) + kw * dt / 3600, 4)
+        if acc.get("pwx_m", 0.0) >= 50:
+            acc["pwx_m"], acc["pwx_ui"] = acc["pwx_m"] / 2, acc["pwx_ui"] / 2
 
     def power_sources(self) -> dict[str, float] | None:
         """Aktuelle Leistung nach Herkunft (W), gleiche Reihenfolge wie beim Zählen: Netz, Akku, PV."""
@@ -526,7 +688,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                     v = xm[f"{now.year}-{i + 1:02d}"]  # Monat mit eigenem Zähler gezählt
                 else:
                     raw = self.regs.get(m0 + i)
-                    v = None if raw is None else s16(raw) / 10
+                    v = None if raw is None else s16(raw) / 10 * self._ef(name)
                 if v is not None:
                     led.setdefault(f"{now.year}-{i + 1:02d}", {})[kind] = round(v, 1)
 
@@ -1309,7 +1471,11 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
     def battery_sensor(self) -> str | None:
         return self.entry.options.get(CONF_BATTERY_SENSOR) or None
 
-    def _power_w(self, entity_id: str | None) -> float | None:
+    def _power_w(self, entity_id: str | list[str] | None) -> float | None:
+        """Leistung in W; bei mehreren Entitäten (Phasen) die Summe."""
+        if isinstance(entity_id, list):
+            vals = [self._power_w(e) for e in entity_id]
+            return None if not vals or None in vals else sum(vals)
         st = self.hass.states.get(entity_id) if entity_id else None
         try:
             w = float(st.state)

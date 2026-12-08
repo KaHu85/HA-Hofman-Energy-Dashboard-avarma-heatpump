@@ -23,6 +23,15 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 
 > 🤖 **Komplett mit [Claude](https://claude.ai) (Anthropic) erstellt.** Registeranalyse, Home-Assistant-Integration, Dashboard, Display-Nachbau, Parameterliste und diese Anleitung sind im Dialog mit Claude entstanden. Getestet und abgeglichen an der echten Anlage.
 
+### Neu in 1.3.3
+
+- **3-phasige Modelle (-3T):** Die WP meldet über Modbus nur Spannung und Strom **einer** Phase. Mit einem Modell „…-3T“ in den Optionen rechnet die Integration die Leistung jetzt mit U × I × 3 (bzw. × √3, wenn die WP ≈ 400 V meldet). Ob der Stromzähler der WP nur eine Phase zählt, erkennt sie selbst und rechnet dann auch die kWh hoch – damit stimmen COP und JAZ. Siehe [3-phasige Modelle](#3-phasige-modelle--3t). ⚠️ Noch nicht mit einem echten Zähler an einer 3T-Anlage bestätigt – Rückmeldungen willkommen.
+- **Eigener Stromzähler mit mehreren Entitäten:** z. B. die drei Phasen eines **Shelly 3EM** – sie werden addiert.
+- **Spannung wählbar:** intern von der WP, eigener Sensor oder fester Wert – für Anlagen, deren WP zu wenig Spannung meldet.
+- **Abgleich am eigenen Zähler:** Ohne Leistungssensor wird U × I am eigenen Stromzähler abgeglichen und Durchfluss × Spreizung am Wärmemengenzähler.
+- **Karte „Leistung jetzt“** zeigt Spannung, Quelle und Abgleich passend zu den gewählten Zählern; neue Attribute zum Nachprüfen, siehe [Leistung jetzt](#leistung-jetzt-w-und-cop-jetzt).
+- **Kältekreis-Ampel:** Die Überhitzung wird gegen den **in der WP eingestellten Sollwert** (P92–P96) bewertet statt fest 2–8 K – viele 3T-Modelle sind werkseitig auf 0,5 K eingestellt und standen bisher immer auf Rot. Siehe [Kältekreis-Ampel](#kältekreis-ampel) und [Unterschiede zwischen den Modellen](#unterschiede-zwischen-den-modellen).
+
 ### Neu in 1.3.2
 
 - **Eigene Zähler:** In den Optionen (Abschnitt „Eigene Zähler“) wählst du, womit gerechnet wird: mit den Werten der WP oder mit einem eigenen **Stromzähler** (Shelly EM, geeichter Zähler über Modbus oder Lesekopf) bzw. **Wärmemengenzähler**. Alle Werte, COP, JAZ, PV-Anteil und Einsparungen rechnen dann damit, beim Umstellen ohne Sprung. Wahlweise erscheinen die WP-Werte zum Vergleich in den Graphen. Siehe [Optionen](#43-optionen-gerät--️-konfigurieren). ⚠️ Mit echten externen Zählern noch wenig getestet, Rückmeldungen willkommen.
@@ -71,9 +80,9 @@ Welche Seiten das Dashboard zeigt, entscheidest du selbst – **jederzeit**, nic
 - **Nachgebautes Display „Arbeitsstatus“**: Kältekreis mit allen Live-Werten (Ps/Pd, Ts/Td/Tc, TOut/TIn, Q, Ty, Kompressor A/Hz, EEV, Lüfter) und den Ausgängen C1–C3, G1/G2, E1/E2, 4-Wege-Ventil und Öl-Heizung (Verdichter-Heizband).
 - **Hauptbild** mit TOut und OTC (Heizkurven-Soll), **EIN/AUS-Knopf** mit Sicherheitsabfrage, **Betriebsart** (Heizen / WW / Kühlen …) und **Nachtmodus** samt Uhrzeiten.
 - **Takt-Zählung**: Kompressor-Starts heute, Woche, Monat, Jahr und gesamt (aus dem internen Zähler der WP), dazu Laufzeit, Ø Laufzeit pro Start, Balkendiagramme und eine Aufzeichnung jedes Starts und Stopps.
-- **Kältekreis-Ampel**: Kondensations- und Verdampfungstemperatur (TH/TL wie am Display), Überhitzung, Unterkühlung und Temperaturhub mit Richtwerten und verständlicher Erklärung.
+- **Kältekreis-Ampel**: Kondensations- und Verdampfungstemperatur (TH/TL wie am Display), Überhitzung (bewertet gegen den in der WP eingestellten Sollwert), Unterkühlung und Temperaturhub mit Richtwerten und verständlicher Erklärung.
 - **Energie** aus den Zählern der Wärmepumpe (wie am Display): Wärme, Strom, erneuerbar, COP heute, JAZ.
-- **Leistung jetzt**: elektrische Leistung in Watt (aus Spannung × Strom der WP, laufend am Stromzähler der WP abgeglichen), Wärmeleistung und **COP jetzt**.
+- **Leistung jetzt**: elektrische Leistung in Watt (aus Spannung × Strom der WP, laufend am Stromzähler abgeglichen; 3-phasige Modelle, eigene Zähler und eigene Spannung werden berücksichtigt), Wärmeleistung und **COP jetzt**.
 - **Seite „Einsparungen“**: Heizkosten der WP im Vergleich zu **Heizöl, Gas, Pellets und Stückholz** – eigene Preise, Grundgebühren und Wartung eintragbar, Ersparnis und CO₂ je Monat und Jahr als Balkendiagramm. Mit PV zusätzlich **Heizkosten der WP mit und ohne PV** und die **Ersparnis durch die PV**.
 - **Heizwärmebedarf**: **Heizlast** in kW bei Norm-Außentemperatur und hochgerechneter **Jahres-Heizwärmebedarf** in kWh und kWh/m²·Jahr – berechnet aus der Tageswärme der WP und der Außentemperatur.
 - **Seite „PV“ (optional)**: wie viel Strom der WP aus **PV, Akku und Netz** kommt – jetzt, heute, Woche, Monat, Jahr, je Tag und je Monat. Braucht einen Sensor für die Netzleistung des Hauses (siehe 4.3).
@@ -242,13 +251,28 @@ Den Ordner `custom_components/avarma` aus diesem Repository nach `<config>/custo
 | Option | Bedeutung |
 |---|---|
 | **Strom: rechnen mit** | „Werte der Wärmepumpe“ = Stromzähler der WP, Leistung aus U × I. „Eigener Zähler“ = z. B. **Shelly EM / Pro EM**, ein **geeichter Zähler** über Modbus oder ein Infrarot-Lesekopf (SML/D0). |
-| **Strom: eigener Zähler** | Zählerstand in kWh oder Wh (Gerätetyp *Energie*, steigt immer weiter, z. B. „Total energy“). Pflicht bei „eigener Zähler“. |
-| **Strom: eigene Leistung** | *Optional.* Leistung in W oder kW. Ersetzt „Leistung elektrisch“ und damit auch den COP jetzt. Leer = weiterhin U × I der WP. |
+| **Strom: eigener Zähler** | Zählerstand in kWh oder Wh (Gerätetyp *Energie*, steigt immer weiter, z. B. „Total energy“). Pflicht bei „eigener Zähler“. **Mehrere wählbar** (ab 1.3.3): z. B. beim **Shelly 3EM** die drei Phasen A, B, C – sie werden addiert. Hat der Zähler eine Summe aller Phasen (Shelly Pro 3EM „Total energy“), nur diese wählen. |
+| **Strom: eigene Leistung** | *Optional.* Leistung in W oder kW, ebenfalls mehrere wählbar (werden addiert). Ersetzt „Leistung elektrisch“ und damit auch den COP jetzt. Leer = weiterhin U × I der WP. |
 | **Strom: eigene Stromstärke** | *Optional.* Strom in A. Ersetzt „Kompressor Strom“ im Dashboard. |
-| **Wärme: rechnen mit / Wärmemengenzähler** | Wie beim Strom, für einen **Wärmemengenzähler** (kWh, Wh oder MWh). Optional dazu die **Wärmeleistung** (W/kW) statt Durchfluss × Spreizung der WP. |
+| **Wärme: rechnen mit / Wärmemengenzähler** | Wie beim Strom, für einen **Wärmemengenzähler** (kWh, Wh oder MWh). Optional dazu die **Wärmeleistung** (W/kW) statt Durchfluss × Spreizung der WP. Ohne Wärmeleistung wird Durchfluss × Spreizung laufend am Wärmemengenzähler abgeglichen (ab 2 kWh, Faktor 0,5–1,5), damit kW und kWh zusammenpassen. |
+| **Spannung für U × I** | *Ab 1.3.3.* „Intern von der WP“ (Standard), „eigener Sensor“ (Spannung in V, z. B. vom Shelly oder Zähler; bei 3-phasig die Phasenspannung ≈ 230 V; fällt er aus, gilt wieder die WP) oder „fester Wert“ (z. B. 230 V). Die Leistung rechnet sofort mit der gewählten Spannung. Weil der Abgleich sonst am WP-Zähler alles wieder zurückrechnen würde, werden auch die **kWh der WP** im selben Verhältnis korrigiert (Annahme: die WP zählt mit ihrer eigenen Spannung). Diese Korrektur gilt je Tag fest (Mittel des Vortags bei laufendem Kompressor, 0,8–1,25) und erst ab dem Tag nach dem Umstellen – so springt „Strom heute“ nie zurück. Mit eigenem Stromzähler zählen dessen kWh, die Spannung wirkt dann nur auf die Leistung. |
 | **WP-Werte in den Graphen zusätzlich zeigen** | Nur in den Graphen **Energie pro Tag** und **Kompressor 24 h** (Strom in A, Leistung in W) erscheinen dann zum Vergleich auch die Werte der WP. Alle anderen Seiten und Kacheln zeigen nur den gewählten Zähler. |
 
 Mit eigenem Zähler rechnen **alle** Werte damit: Strom/Wärme heute, Woche, Monat, Jahr, COP, JAZ, PV-Anteil, Einsparungen, Tagesstatistik und Heizwärmebedarf. Beim Umstellen übernimmt der Zähler die bisherigen Werte von **heute, Monat und Jahr** der WP und zählt ab dann selbst weiter. Es gibt also keinen Sprung in den Statistiken. Der Tag wechselt zur selben Zeit wie bei der WP (≈ 00:15), damit Wärme und Strom immer zum selben Tag gehören. Für den Vergleich legt die Integration die Sensoren `sensor.wp_strom_heute_wp`, `sensor.wp_leistung_elektrisch_wp` bzw. `sensor.wp_warme_heute_wp`, `sensor.wp_thermische_leistung_wp` an.
+
+| Optionen (Teil 1: Code, Push, Uhr, Dashboard, Seiten) | Optionen (Teil 2: Netz, Akku, Fühler, Wetter) |
+|---|---|
+| <img src="docs/images/ha-optionen.jpg" width="380" alt="Optionen der Integration"> | <img src="docs/images/ha-optionen-regelung.jpg" width="380" alt="Optionen: Fühler und Wetter"> |
+
+#### 3-phasige Modelle (`-3T`)
+
+Die WP meldet über Modbus nur **eine** Spannung (Register 4381 „AC power voltage“) und **einen** Strom (4379 „Compressor input current“), auch bei den 3-phasigen Modellen – ein eigenes Leistungsregister gibt es laut Hofman-Modbus-Protokoll (TDB 24.11.2025) nicht. U × I wäre dort nur etwa ein Drittel der echten Leistung. Ist in den Optionen ein Modell mit **„-3T“** gewählt, rechnet die Integration:
+
+- **Leistung:** U × I × 3 (meldet die WP ≈ 230 V Phasenspannung) bzw. × √3 (meldet sie ≈ 400 V Leiterspannung), dann wie bisher × Abgleichfaktor.
+- **Stromzähler der WP (kWh, damit COP/JAZ):** Die Integration vergleicht laufend, was der WP-Zähler zählt, mit U × I einer Phase. Liegt das Verhältnis bei ≈ 1, zählt die WP nur eine Phase → ihre kWh werden ebenfalls × 3 (bzw. × √3) gerechnet. Liegt es bei ≈ 3, zählt sie schon alle Phasen → die kWh bleiben, wie sie sind. Solange noch keine 2 kWh verglichen sind, gilt × 3.
+- Am Sensor **„Leistung elektrisch“** stehen als Attribute `phasen`, `phasenfaktor`, `wp_stromzaehler_faktor` und `zaehler_verhaeltnis` – damit lässt sich prüfen, was gerechnet wird.
+
+Wer einen eigenen 3-phasigen Zähler hat (Shelly 3EM, Pro 3EM, geeichter Zähler), sollte ihn oben wählen – dann zählt dessen Messung, egal was die WP meldet. Alle anderen Modelle rechnen wie bisher einphasig.
 
 | Optionen (Teil 1: Code, Push, Uhr, Dashboard, Seiten) | Optionen (Teil 2: Netz, Akku, Fühler, Wetter) |
 |---|---|
@@ -319,6 +343,32 @@ Die Werte kommen direkt aus den Energiezählern der Wärmepumpe (dieselben wie a
 
 ### Leistung jetzt (W) und COP jetzt
 Ein eigenes Register für die Leistung hat die Wärmepumpe nicht. Die Integration rechnet **Netzspannung × Strom** (Register 4381 und 4379) – das ist die Scheinleistung und liegt typisch 10–20 % über dem tatsächlichen Verbrauch. Deshalb wird sie **laufend mit dem Stromzähler der WP abgeglichen** (Faktor als Attribut `faktor` von `sensor.wp_leistung_elektrisch`, bei der getesteten Anlage ≈ 0,88). Der Abgleich startet nach rund 2 kWh Heizbetrieb, bis dahin wird die ungekürzte Scheinleistung angezeigt. **COP jetzt** = Wärmeleistung ÷ elektrische Leistung, nur bei laufendem Kompressor.
+
+**Was in die Leistung eingeht (ab 1.3.3):**
+
+| Einstellung | elektrische Leistung | abgeglichen mit |
+|---|---|---|
+| nur WP (Standard) | U × I × Faktor | Stromzähler der WP |
+| Modell **„-3T“** | U × I × **3** (bzw. × √3, wenn die WP ≈ 400 V meldet) × Faktor | Stromzähler der WP (wird automatisch geprüft, siehe [3-phasige Modelle](#3-phasige-modelle--3t)) |
+| eigener Stromzähler **mit** Leistungssensor | Leistungssensor (mehrere werden addiert) | – |
+| eigener Stromzähler **ohne** Leistungssensor | U × I × Faktor | **eigener Zähler** (ab 2 kWh, bis dahin WP-Zähler) |
+| **Spannung** „eigener Sensor“ / „fester Wert“ | U ist dann dieser Wert statt Register 4381 | wie oben; die kWh der WP werden ab dem Folgetag im selben Verhältnis korrigiert |
+
+Wärmeleistung: Leistung des Wärmemengenzählers, sonst Durchfluss × Spreizung (Register 4368, 4366, 4365) – mit Wärmemengenzähler ohne Leistung am Zähler abgeglichen (ab 2 kWh, Faktor 0,5–1,5).
+
+Die Karte **„Leistung jetzt“** zeigt je nach Einstellung die passenden Zeilen: Spannung mit Quelle, Scheinleistung und „Abgleich mit WP-Zähler“ bzw. „… eigener Zähler“ – oder bei eigenem Leistungssensor nur „Quelle: eigener Zähler“. Darunter steht, woher die Wärmeleistung kommt.
+
+Zum Nachprüfen stehen am Sensor `sensor.wp_leistung_elektrisch` (Entwicklerwerkzeuge → Zustände) diese Attribute:
+
+| Attribut | Bedeutung |
+|---|---|
+| `quelle` / `quelle_waerme` | woher elektrische und thermische Leistung kommen |
+| `spannung_v`, `spannung_quelle`, `spannung_wp_v` | verwendete Spannung, Quelle (`wp`/`sensor`/`fest`) und der Wert der WP |
+| `spannung_kwh_faktor` | Korrektur der WP-kWh wegen eigener Spannung (gilt je Tag fest) |
+| `scheinleistung_va`, `faktor`, `abgleich_mit`, `abgleich_kwh` | U × I, Abgleichfaktor, womit abgeglichen wird, wie viele kWh schon verglichen sind |
+| `phasen`, `phasenfaktor` | 1 oder 3; 1, 3 oder √3 |
+| `wp_stromzaehler_faktor` | womit die kWh der WP multipliziert werden (3-phasig) |
+| `zaehler_verhaeltnis` | Stromzähler der WP ÷ (U × I einer Phase): ≈ 0,9 → WP zählt eine Phase, ≈ 2,7 → alle drei |
 
 ### PV: Woher kommt der Strom der Wärmepumpe? (optional)
 Voraussetzung: in den Optionen (4.3) die **Netzleistung des Hauses** eintragen, bei einem Hausakku zusätzlich die **Akkuleistung**. Ohne diese Angaben zeigt die Seite „PV“ nur einen Hinweis, was einzutragen ist.
@@ -542,6 +592,48 @@ Die Uhr der Wärmepumpe lässt sich **nur direkt am Display** stellen. Über Mod
 - Weicht die Uhr mehr als 10 Minuten ab, erscheint zusätzlich der Hinweis „Wärmepumpe: Uhr am Display stellen“. Geprüft wird beim Start und täglich um 03:17.
 - Warum das wichtig ist: Die Wärmepumpe beginnt „heute“ nach ihrer eigenen Uhr. Geht sie falsch, stimmen Wärme, Strom und COP heute nicht, und die Tageswerte werden dem falschen Tag zugeordnet.
 
+### Kältekreis-Ampel
+
+Die Seite **Kältekreis** bewertet bei laufendem Kompressor sechs Kennwerte mit 🟢 / 🟡 / 🔴. Kurz nach dem Start, beim Abtauen und bei der Ölrückführung sind Ausreißer normal.
+
+**Überhitzung (ab 1.3.3):** Das Expansionsventil regelt die Sauggas-Überhitzung auf einen **Sollwert, den Hofman je Modell verschieden einstellt**. Die Ampel bewertet deshalb die **Abweichung vom eingestellten Soll** (grün Soll −1 … +3 K, gelb bis −2 / +6 K, sonst rot) und nicht mehr einen festen Bereich 2–8 K. Der Sollwert wird live aus der WP gelesen (Sensor `sensor.wp_uberhitzung_soll`, Attribut `parameter`). Ein selbst geänderter Sollwert zählt also auch.
+
+| Außentemperatur | Parameter |
+|---|---|
+| ≤ −5 °C | P92 |
+| −5 … 5 °C | P93 |
+| 5 … 25 °C | P94 |
+| ≥ 25 °C | P96 |
+| Kühlen | P95 |
+
+Werkswerte (Soll-Überhitzung Heizen P92 / P93 / P94):
+
+| Modell | P92 | P93 | P94 |
+|---|---|---|---|
+| 6 kW | 3 | 3 | 2,5 |
+| 9 kW | 2,5 | 2,5 | 2,0 |
+| 12 kW, 12 kW-3T | 2 | 2 | 2 |
+| 16 kW | 1,5 | 1 | 0,5 |
+| 19 kW, 19 kW-3T | 1 | 1 | 2 |
+| **9 kW-3T, 16 kW-3T, 22 kW-3T** | **0,5** | **0,5** | **0,5** |
+
+Unterkühlung, Temperaturhub, Abstand Luft → Verdampfung, Abstand Kondensation → Vorlauf und Spreizung hängen an keinem Modellparameter. Ihre Richtwerte sind allgemeine Erfahrungswerte für Luft/Wasser-Wärmepumpen mit R290, keine Herstellerangaben.
+
+### Unterschiede zwischen den Modellen
+
+Werkseitig unterscheiden sich die Modelle nur in wenigen Parametern (Hofman-Werksliste). Die Integration berücksichtigt das Modell aus den Optionen bei der Spalte „Werk“ der Parameterseiten, bei der Höchstfrequenz der Übergangszeit (P45), bei der Leistung der 3-phasigen Modelle und – über die live gelesenen P92–P96 – bei der Überhitzungs-Ampel.
+
+| Parameter | 6 | 9 | 9-3T | 12 | 12-3T | 16 | 16-3T | 19 | 19-3T | 22-3T |
+|---|---|---|---|---|---|---|---|---|---|---|
+| P26 Durchflussmesser-Modell | 2 | 2 | 2 | 2 | 2 | 3 | 3 | 3 | 3 | 3 |
+| P39 Kompressormodell | 358 | 59 | 21 | 60 | 73 | 79 | 69 | 81 | 78 | 206 |
+| P42 / P43 / P44 Strom: Begrenzung / Absenkung / Abschaltung (A) | 11/13/15 | 14/16/18 | 5/7/8 | 16/17,5/19 | 6/8/9 | 30/32/35 | 9/11/13 | 30/32/35 | 11/13/15 | 20/22/24 |
+| P45 Kompressor max. (Hz) | 90 | 85 | 85 | 90 | 85 | 85 | 85 | 75 | 75 | 85 |
+| P61 Mindestdurchfluss (L/min) | 6 | 8 | 8 | 11 | 11 | 14 | 14 | 22 | 22 | 22 |
+| P92–P94 Soll-Überhitzung (K) | siehe oben | | | | | | | | | |
+
+Die Stromgrenzen P42–P44 liegen bei den 3T-Modellen bei etwa einem Drittel der 1-phasigen. Das passt dazu, dass Register 4379 dort den Strom **einer** Phase liefert.
+
 ### R290-Kältemittel-Alarm
 Der Alarm wird ausgelöst bei Alarm-Flag, Konzentration > 0 **oder** Fehler **E51**. Dann gibt es eine Meldung in Home Assistant und eine kritische Push-Nachricht.
 > ⚠️ **Ob bei meiner Anlage überhaupt ein R290-Konzentrationssensor verbaut ist, weiß ich selbst nicht sicher.** Meine 9 kW meldet als Konzentration 0 und als **Alarmgrenze 0**. Das spricht eher dafür, dass kein Sensor aktiv ist. Ob ein Sensor verbaut ist, hängt vom Modell ab, bitte beim Hersteller erfragen.
@@ -568,6 +660,9 @@ Für eigene Auswertungen: `sensor.wp_heizkosten_wp_jahr` trägt die Monats- und 
 
 ## 7. Hinweise und offene Punkte
 
+- **3-phasige Modelle (Stand 1.3.3, unbestätigt):** Dass U × I × 3 die echte Leistung ergibt, stützen eine Forenmeldung (2866 W angezeigt, ≈ 8000 W gemessen) und die Stromgrenzen P42–P44 – bestätigt mit einem echten Zähler ist es noch nicht. Ob die WP ihre kWh über eine oder alle Phasen zählt, prüft die Integration selbst (`zaehler_verhaeltnis`).
+- **Spannung der WP:** Manche Anlagen melden in 4381 deutlich zu wenig Spannung. Mit „Spannung: eigener Sensor / fester Wert“ korrigiert die Integration Leistung und kWh. Annahme dabei: Die WP zählt ihre kWh mit der eigenen Spannung – unbestätigt.
+- **Durchfluss ab 16 kW:** Werkseitig ist dort ein anderes Durchflussmesser-Modell eingestellt (P26 = 3). Ob sich damit die Einheit von Register 4368 ändert (und die Wärmeleistung aus Durchfluss × Spreizung), ist unbekannt. Prüfen: Durchfluss in HA mit dem Display vergleichen.
 - **Adress-Falle:** Die Hofman-Liste hat zwei Spalten. Immer **„Decimal“** verwenden, nicht „Decimal+1“.
 - Parameter-Register **nicht im Dauertakt schreiben**. Ob jeder Schreibvorgang ins EEPROM geht, ist unbekannt. Die Integration zählt deshalb jeden Schreibvorgang (`sensor.wp_schreibvorgange_heute` / `_gesamt`, Aufteilung je Parameter und Herkunft: Regelung, Übergangszeit, Hand, Uhr; Karte auf der Seite „Diagnose“). Mit eigener Regelung sind es typisch 10–25 am Tag, fast nur P09.
 - Die Integration liest Parameter nur alle 15 Minuten (und direkt nach dem Schreiben), Live-Werte und P02–P05 alle 10 Sekunden. In der App oder am Display geänderte Parameter erscheinen deshalb mit bis zu 15 Minuten Verzögerung.

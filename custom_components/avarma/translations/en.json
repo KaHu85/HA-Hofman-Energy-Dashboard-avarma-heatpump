@@ -36,7 +36,7 @@
         "title": "Options",
         "description": "The technician code is only stored locally in Home Assistant. ⚠️ Technician parameters are dangerous – only change them if you know exactly what they do.",
         "data": {
-          "modell": "Heat pump model (factory settings in the “Werk” column and frequency limits of the transition mode)",
+          "modell": "Heat pump model (factory settings in the “Werk” column, frequency limits of the transition mode and – for “-3T” – power from three phases)",
           "tech_code": "Technician code (empty = technician parameters locked)",
           "tech_switch": "Allow technician unlock by switch (stored code, no typing)",
           "notify_service": "Push notification to (e.g. notify.mobile_app_my_phone, empty = none)",
@@ -54,16 +54,19 @@
         "sections": {
           "zaehler": {
             "name": "Own meters (electricity, heat)",
-            "description": "Without own meters the integration uses the heat pump's values (its electricity meter, heat from flow × spread). With an own meter (e.g. Shelly EM, calibrated meter via Modbus or optical reader, heat meter) all pages, COP, SPF, PV share and savings use it. When switching, it takes over today's, this month's and this year's values from the heat pump and counts on from there.",
+            "description": "Without own meters the integration uses the heat pump's values (its electricity meter, heat from flow × spread). With an own meter (e.g. Shelly EM, calibrated meter via Modbus or optical reader, heat meter) all pages, COP, SPF, PV share and savings use it. When switching, it takes over today's, this month's and this year's values from the heat pump and counts on from there. The voltage for U × I can come from an own sensor or a fixed value instead of the heat pump's (often too low) internal value; the heat pump's kWh are then corrected in the same ratio from the next day on.",
             "data": {
               "strom_quelle": "Electricity: calculate with",
-              "strom_zaehler": "Electricity: own meter (reading in kWh or Wh)",
-              "strom_leistung": "Electricity: own power (W, optional – otherwise U × I of the heat pump)",
+              "strom_zaehler": "Electricity: own meter (reading in kWh or Wh; several are added up, e.g. the three phases of a Shelly 3EM)",
+              "strom_leistung": "Electricity: own power (W, optional – several are added up; otherwise U × I of the heat pump)",
               "strom_ampere": "Electricity: own current (A, optional – replaces “Kompressor Strom” in the dashboard)",
               "waerme_quelle": "Heat: calculate with",
               "waerme_zaehler": "Heat: heat meter (reading in kWh, Wh or MWh)",
               "waerme_leistung": "Heat: heat meter power (W/kW, optional – otherwise flow × spread of the heat pump)",
-              "wp_vergleich": "Also show the heat pump's own values in the graphs (energy per day, power, current)"
+              "wp_vergleich": "Also show the heat pump's own values in the graphs (energy per day, power, current)",
+              "spannung_quelle": "Voltage for U × I",
+              "spannung_sensor": "Voltage: own sensor (V, e.g. Shelly or meter; for 3-phase the phase voltage ≈ 230 V)",
+              "spannung_wert": "Voltage: fixed value (V)"
             }
           }
         }
@@ -71,7 +74,8 @@
     },
     "error": {
       "uz_code_noetig": "The transition period is switched on. Without the technician code it could not write the normal values back – please switch it off on the „Übergangszeit“ page first (and wait until all normal values are set).",
-      "zaehler_noetig": "Own meters: please select a meter for “own meter”."
+      "zaehler_noetig": "Own meters: please select a meter for “own meter”.",
+      "spannung_noetig": "Voltage: please select a voltage sensor for “own sensor”."
     }
   },
   "selector": {
@@ -85,6 +89,13 @@
       "options": {
         "wp": "Heat pump values",
         "extern": "Own meter"
+      }
+    },
+    "spannung": {
+      "options": {
+        "wp": "Internal from the heat pump",
+        "sensor": "Own sensor",
+        "fest": "Fixed value"
       }
     }
   }

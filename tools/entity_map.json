@@ -430,6 +430,7 @@
  "temphub": "sensor.wp_temperaturhub",
  "ty": "sensor.wp_ty_kaltemittel_flussig",
  "ueberhitzung": "sensor.wp_uberhitzung",
+ "ueberhitzung_soll": "sensor.wp_uberhitzung_soll",
  "uhr": "sensor.wp_uhr",
  "uhr_datum": "sensor.wp_uhr_monat_tag_roh",
  "uhr_stellen": "button.wp_uhr_stellen",

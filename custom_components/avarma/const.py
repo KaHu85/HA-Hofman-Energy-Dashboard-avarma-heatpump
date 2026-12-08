@@ -119,3 +119,9 @@ CONF_WAERME_QUELLE = "waerme_quelle"
 CONF_WAERME_ZAEHLER = "waerme_zaehler"  # Wärmemengenzähler in kWh/Wh/MWh
 CONF_WAERME_LEISTUNG = "waerme_leistung"  # Wärmeleistung in W/kW (optional, sonst Durchfluss × Spreizung)
 CONF_VERGLEICH = "wp_vergleich"         # in den Graphen zusätzlich die Werte der WP zeigen
+# Spannung für U × I: intern von der WP (4381), eigener Sensor oder fester Wert
+SPANNUNG_WP, SPANNUNG_SENSOR, SPANNUNG_FEST = "wp", "sensor", "fest"
+CONF_SPANNUNG_QUELLE = "spannung_quelle"
+CONF_SPANNUNG_SENSOR = "spannung_sensor"  # Spannung in V (z. B. Shelly, Zähler; bei 3-phasig die Phasenspannung)
+CONF_SPANNUNG_WERT = "spannung_wert"      # fester Wert in V
+SPANNUNG_STANDARD = 230
