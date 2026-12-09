@@ -66,7 +66,8 @@
               "wp_vergleich": "Also show the heat pump's own values in the graphs (energy per day, power, current)",
               "spannung_quelle": "Voltage for U × I",
               "spannung_sensor": "Voltage: own sensor (V, e.g. Shelly or meter; for 3-phase the phase voltage ≈ 230 V)",
-              "spannung_wert": "Voltage: fixed value (V)"
+              "spannung_wert": "Voltage: fixed value (V)",
+              "abtau_abziehen": "Heat: subtract the heat taken during defrosting (honest COP/SPF) – when defrosting, the heat pump takes heat from the heating water and has to reheat it afterwards. Its heat counter (and most heat meters) only count forward. When ticked, this loss (flow × spread when negative) is subtracted from the heat used for COP and SPF and shown on “Takte & Energie”"
             }
           }
         }

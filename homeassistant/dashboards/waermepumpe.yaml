@@ -859,26 +859,26 @@ views:
       vertical: true
       grid_options:
         columns: 4
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_warme_heute
       name: Wärme heute
-      vertical: true
       grid_options:
         columns: 4
+        rows: 2
       icon: mdi:fire
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_strom_heute
       name: Strom heute
-      vertical: true
       grid_options:
         columns: 4
+        rows: 2
       icon: mdi:flash
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_erneuerbar_heute
       name: Erneuerbar heute
-      vertical: true
       grid_options:
         columns: 4
+        rows: 2
       icon: mdi:leaf
     - type: tile
       entity: sensor.wp_leistung_elektrisch
@@ -1201,26 +1201,26 @@ views:
     - type: heading
       heading: Heute
       heading_style: subtitle
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_warme_heute
       name: Wärme
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:fire
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_strom_heute
       name: Strom
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:flash
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_erneuerbar_heute
       name: Erneuerbar
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:leaf
     - type: tile
       entity: sensor.wp_cop_heute
@@ -1231,26 +1231,26 @@ views:
     - type: heading
       heading: Woche
       heading_style: subtitle
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_warme_woche
       name: Wärme
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:fire
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_strom_woche
       name: Strom
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:flash
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_erneuerbar_woche
       name: Erneuerbar
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:leaf
     - type: tile
       entity: sensor.wp_cop_woche
@@ -1261,26 +1261,26 @@ views:
     - type: heading
       heading: Monat
       heading_style: subtitle
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_warme_monat_display
       name: Wärme
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:fire
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_strom_monat_display
       name: Strom
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:flash
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_erneuerbar_monat_display
       name: Erneuerbar
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:leaf
     - type: tile
       entity: sensor.wp_cop_monat
@@ -1291,26 +1291,26 @@ views:
     - type: heading
       heading: Jahr
       heading_style: subtitle
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_warme_jahr_wp_zahler
       name: Wärme
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:fire
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_strom_jahr_wp_zahler
       name: Strom
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:flash
-    - type: tile
+    - type: custom:avarma-kachel
       entity: sensor.wp_erneuerbar_jahr_wp_zahler
       name: Erneuerbar
-      vertical: true
       grid_options:
         columns: 3
+        rows: 2
       icon: mdi:leaf
     - type: tile
       entity: sensor.wp_jaz_jahr
@@ -2248,92 +2248,13 @@ views:
   max_columns: 3
   sections:
   - type: grid
-    cards:
-    - type: heading
-      heading: Live-Werte
-    - type: tile
-      entity: sensor.wp_kondensationstemperatur
-      name: TH Kondensation
-      vertical: true
-      grid_options:
-        columns: 4
-      icon: mdi:thermometer-high
-    - type: tile
-      entity: sensor.wp_verdampfungstemperatur
-      name: TL Verdampfung
-      vertical: true
-      grid_options:
-        columns: 4
-      icon: mdi:thermometer-low
-    - type: tile
-      entity: sensor.wp_uberhitzung
-      name: Überhitzung
-      vertical: true
-      grid_options:
-        columns: 4
-    - type: tile
-      entity: sensor.wp_unterkuhlung
-      name: Unterkühlung
-      vertical: true
-      grid_options:
-        columns: 4
-    - type: tile
-      entity: sensor.wp_temperaturhub
-      name: Temperaturhub
-      vertical: true
-      grid_options:
-        columns: 4
-    - type: tile
-      entity: binary_sensor.wp_kompressor_lauft
-      name: Kompressor
-      vertical: true
-      grid_options:
-        columns: 4
-    - type: markdown
-      content: |-
-        {% set run = is_state('binary_sensor.wp_kompressor_lauft','on') %}{% set ts = states('sensor.wp_sauggas_ts')|float(0) %}{% set ty = states('sensor.wp_ty_kaltemittel_flussig')|float(0) %}{% set tl = states('sensor.wp_verdampfungstemperatur')|float(0) %}{% set th = states('sensor.wp_kondensationstemperatur')|float(0) %}{% set sh_s = states('sensor.wp_uberhitzung_soll')|float(2) %}{% set sh_p = state_attr('sensor.wp_uberhitzung_soll', 'parameter') or 'P92–P94' %}{% set ta = states('sensor.wp_aussentemperatur')|float(0) %}{% set vl = states('sensor.wp_vorlauf_tout')|float(0) %}{% set rl = states('sensor.wp_rucklauf_tin')|float(0) %}{% macro amp(v, g1, y1, y2, r2) %}{% if v < g1 %}🔴{% elif v < y1 %}🟡{% elif v <= y2 %}🟢{% elif v <= r2 %}🟡{% else %}🔴{% endif %}{% endmacro %}## Kältekreis-Ampel
-        {% if not run %}> ℹ️ **Der Kompressor steht.** Die Kennwerte sind nur im Betrieb aussagekräftig – im Stillstand gleichen sich die Drücke an. Die Tabelle zeigt deshalb nur Werte, wenn der Kompressor läuft.
-
-        {% endif %}| Kennwert | Formel | aktuell | Richtwert | |
-        |---|---|---:|---|:-:|
-        {% if run %}| **Überhitzung** | Ts − TL | {{ (ts-tl)|round(1) }} K | Soll {{ sh_s|round(1) }} K ({{ sh_p }}), −1 … +3 K | {{ amp(ts-tl-sh_s, -2, -1, 3, 6) }} |
-        | **Unterkühlung** | TH − Ty | {{ (th-ty)|round(1) }} K | 1 … 8 K | {{ amp(th-ty, 0, 1, 8, 12) }} |
-        | **Temperaturhub** | TH − TL | {{ (th-tl)|round(1) }} K | ≤ 40 K | {{ amp(th-tl, -99, -99, 40, 50) }} |
-        | **Abstand Luft → Verdampfung** | Außen − TL | {{ (ta-tl)|round(1) }} K | 3 … 10 K | {{ amp(ta-tl, 1, 3, 10, 14) }} |
-        | **Abstand Kondensation → Vorlauf** | TH − TOut | {{ (th-vl)|round(1) }} K | 1 … 6 K | {{ amp(th-vl, -1, 1, 6, 10) }} |
-        | **Spreizung Heizwasser** | TOut − TIn | {{ (vl-rl)|round(1) }} K | 3 … 7 K | {{ amp(vl-rl, 1, 3, 7, 10) }} |
-        {% else %}| alle Kennwerte | – | – | – | ⚪ |
-        {% endif %}
-        🟢 im Richtwert · 🟡 auffällig, beobachten · 🔴 deutlich daneben
-
-        _Richtwerte sind allgemeine Erfahrungswerte für Luft/Wasser-Wärmepumpen mit R290, keine Herstellerangaben. Kurz nach dem Start, beim Abtauen und während der Ölrückführung sind Ausreißer normal – entscheidend ist der stabile Betrieb über einige Minuten._
-      grid_options:
-        columns: full
-    - type: history-graph
-      title: Kennwerte 24 h (nur bei laufendem Kompressor)
-      hours_to_show: 24
-      entities:
-      - sensor.wp_uberhitzung
-      - sensor.wp_unterkuhlung
-      - sensor.wp_temperaturhub
-      grid_options:
-        columns: full
-    - type: history-graph
-      title: TH / TL / Außen / Vorlauf 24 h
-      hours_to_show: 24
-      entities:
-      - sensor.wp_kondensationstemperatur
-      - sensor.wp_verdampfungstemperatur
-      - sensor.wp_aussentemperatur
-      - sensor.wp_vorlauf_tout
-      grid_options:
-        columns: full
-  - type: grid
-    column_span: 2
+    column_span: 3
     cards:
     - type: markdown
       content: |
-        ## So hängt alles zusammen
+        ## Erklärung
+        <details><summary>So hängt alles zusammen</summary>
+
 
         Der Kältekreis „pumpt“ Wärme von der Außenluft ins Heizwasser – auf zwei Temperaturniveaus:
 
@@ -2353,9 +2274,13 @@ views:
 
         **Unterkühlung (TH − Ty).** Um so viel ist das flüssige Kältemittel nach dem Wärmetauscher kälter als der Kondensationspunkt.
         - **sehr klein (< 1 K):** eher zu wenig Kältemittel – zusammen mit hoher Überhitzung ein typisches Zeichen für einen Kältemittelverlust.
-        - **sehr groß (> 10 K):** eher zu viel Kältemittel oder Probleme im Wärmetauscher.
+        - **sehr groß (> 10 K):** eher zu viel Kältemittel oder Probleme im Wärmetauscher. Zwischen 1 und 10 K ist normal.
 
-        **Temperaturhub (TH − TL).** So viel „Höhe“ muss der Verdichter überwinden. **Je kleiner, desto effizienter** (höherer COP). Ein niedriger Vorlauf (Fußbodenheizung, flache Heizkurve) hält den Hub klein.
+        **Heißgas-Überhitzung (Td − TH).** Um so viel ist das Heißgas nach dem Verdichter wärmer als der Kondensationspunkt. Mit R290 typisch etwa 6–30 K.
+        - **sehr klein (< 6 K):** der Verdichter saugt fast nasses Gas an – zusammen mit hoher Unterkühlung ein Zeichen für **zu viel** Kältemittel.
+        - **sehr groß (> 35 K):** zu wenig Kältemittel oder EEV zu weit zu.
+
+        **Temperaturhub (TH − TL).** So viel „Höhe“ muss der Verdichter überwinden. **Je kleiner, desto effizienter** (höherer COP). Er hängt vor allem davon ab, wie weit Vorlauf und Außenluft auseinander liegen – bewertet wird deshalb, ob er höchstens 15 K über TOut − Außen liegt (die beiden Abstände Luft → Verdampfung und Kondensation → Vorlauf zusammen). Ein niedriger Vorlauf (Fußbodenheizung, flache Heizkurve) hält den Hub klein.
 
         **Abstand Außen → TL.** Wird der Abstand immer größer (> 12 K), ist der Verdampfer vereist oder der Lüfter fördert zu wenig Luft → Abtauung fällig.
 
@@ -2363,18 +2288,377 @@ views:
 
         **Spreizung TOut − TIn.** Die Pumpe regelt laut P58 auf etwa 5 K. Viel größere Spreizung = zu wenig Durchfluss.
 
-        ### Typische Muster
+        </details>
+        <details><summary>Typische Muster</summary>
+
         | Beobachtung | mögliche Ursache |
         |---|---|
         | Überhitzung hoch **und** Unterkühlung niedrig | Kältemittelmangel / Leck → Fachbetrieb |
+        | Unterkühlung hoch, Heißgas-Überhitzung niedrig, Überhitzung unter Soll | eher **zu viel** Kältemittel (Überfüllung) |
         | Überhitzung sehr niedrig, Td niedrig | EEV zu weit offen, Gefahr Nasslaufen |
         | Außen − TL wächst stetig | Verdampfer vereist, Lüfter |
         | TH − TOut groß, Spreizung groß | zu wenig Wasserdurchfluss |
         | Hub sehr groß | Vorlauf zu hoch → Heizkurve senken spart Strom |
 
+        </details>
+        <details><summary>Namen</summary>
+
+        Die Kürzel stammen vom **Display der Wärmepumpe** und aus dem Modbus-Protokoll von Hofman (Ts, Td, Tc, Ty, TH, TL, Ps, Pd, TIn, TOut) – so kannst du die Werte direkt mit dem Display vergleichen. In HA heißen die Sensoren beschreibend, deshalb steht unser Name jeweils in Klammern:
+
+        | Display | bei uns | | Display | bei uns |
+        |---|---|---|---|---|
+        | Ps | Niederdruck | | Pd | Hochdruck |
+        | Ts | Sauggas | | Td | Heißgas |
+        | TL | Verdampfungstemperatur | | TH | Kondensationstemperatur |
+        | Tc | Verdampfer (Lamelle) | | Ty | Kältemittel flüssig |
+        | TIn | Rücklauf | | TOut | Vorlauf |
+
+        </details>
+        <details><summary>Kältemittel-Füllmenge (Vermutung)</summary>
+
+        Die EEV regelt die Überhitzung auf ihren Sollwert – die Überhitzung allein verrät die Füllmenge deshalb kaum. Aussagekräftiger ist das **Zusammenspiel**:
+
+        | zu viel Kältemittel | zu wenig Kältemittel |
+        |---|---|
+        | Unterkühlung hoch (> 10 K) – Flüssigkeit staut sich im Wärmetauscher | Unterkühlung sehr klein (< 2 K) |
+        | Heißgas-Überhitzung klein (< 6 K) | Heißgas-Überhitzung groß (> 35 K) |
+        | Überhitzung bleibt unter Soll | Überhitzung deutlich über Soll |
+        | Kondensation weit über Vorlauf (> 6 K) bei normaler Spreizung | EEV meist fast ganz offen (> 420 von 480 Schritten) |
+        | EEV meist am Anschlag zu (Mindestöffnung **P64**, z. B. 90), Überhitzung trotzdem nicht über Soll – das Ventil kann nicht weiter drosseln | |
+
+        **Das Ventil selbst** wird mit beobachtet: Steht es eine Stunde lang praktisch still (Spanne ≤ 3 Schritte), obwohl die Überhitzung deutlich vom Soll abweicht, regelt es vermutlich nicht. Ist die Regelart **P32** nicht 3 (Sauggas-Überhitzung), sagen die Überhitzungs-Kriterien wenig – beides steht dann als Hinweis in der Karte. Kurz am Anschlag zu sein ist normal (z. B. bei wenig Last), erst „meist“ (über die Hälfte der Zeit) zählt.
+
+        Bewertet wird der **Median der letzten 2 Stunden stabilen Betriebs** (Kompressor ≥ 15 min an, nicht abtauen). Ab 2 Anzeichen in eine Richtung steht „Tendenz“, ab 3 „Verdacht“. Den Verlauf siehst du ganz unten.
+
         > ⚠️ Diese Ampel ist eine Orientierungshilfe, keine Diagnose. Arbeiten am Kältekreis (R290!) nur durch einen zertifizierten Fachbetrieb.
+
+        </details>
       grid_options:
         columns: full
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Live-Werte
+    - type: tile
+      entity: sensor.wp_kondensationstemperatur
+      name: TH Kondensation
+      vertical: true
+      grid_options:
+        columns: 4
+      icon: mdi:thermometer-high
+    - type: tile
+      entity: sensor.wp_verdampfungstemperatur
+      name: TL Verdampfung
+      vertical: true
+      grid_options:
+        columns: 4
+      icon: mdi:thermometer-low
+    - type: tile
+      entity: binary_sensor.wp_kompressor_lauft
+      name: Kompressor
+      vertical: true
+      grid_options:
+        columns: 4
+    - type: tile
+      entity: sensor.wp_uberhitzung
+      name: Überhitzung
+      vertical: true
+      grid_options:
+        columns: 4
+    - type: tile
+      entity: sensor.wp_unterkuhlung
+      name: Unterkühlung
+      vertical: true
+      grid_options:
+        columns: 4
+    - type: tile
+      entity: sensor.wp_heissgas_uberhitzung
+      name: Heißgas-Überh.
+      vertical: true
+      grid_options:
+        columns: 4
+    - type: tile
+      entity: sensor.wp_eev_schritte
+      name: EEV
+      vertical: true
+      grid_options:
+        columns: 4
+      icon: mdi:valve
+    - type: tile
+      entity: sensor.wp_temperaturhub
+      name: Temperaturhub
+      vertical: true
+      grid_options:
+        columns: 4
+    - type: tile
+      entity: sensor.wp_kaltemittel_fullmenge_vermutung
+      name: Füllmenge
+      vertical: true
+      grid_options:
+        columns: 4
+      icon: mdi:gauge
+  - type: grid
+    column_span: 3
+    cards:
+    - type: custom:avarma-reihe
+      breiten: 5fr 6fr
+      grid_options:
+        columns: full
+      cards:
+      - type: custom:avarma-fuell-card
+        entity: sensor.wp_kaltemittel_fullmenge_vermutung
+      - type: custom:avarma-ampel-card
+        title: Kältekreis-Ampel
+        running: binary_sensor.wp_kompressor_lauft
+        zeit: sensor.wp_uberhitzung_im_richtbereich_heute
+        note: 'Richtwerte sind Erfahrungswerte für Luft/Wasser-Wärmepumpen mit R290, keine Herstellerangaben. Kurz nach dem Start, beim Abtauen und während der Ölrückführung sind Ausreißer normal – entscheidend ist der stabile Betrieb über einige Minuten. Der Balken zeigt, wo der Wert im Richtbereich liegt. Darunter: wie lange der Wert heute im ruhigen Betrieb (Kompressor ≥ 15 min an, 10 min nach Abtauen) im Bereich lag – bewertet am gleitenden 5-Minuten-Mittel, normales Pendeln des Ventils zählt nicht –, wie oft er hinausging (ab 1 min) und wie lange höchstens. Der Temperaturhub hängt vom Vorlauf ab: gut, solange er höchstens 15 K über TOut − Außen liegt.'
+        rows:
+        - key: ueberhitzung
+          wort_unter: unter Soll
+          wort_ueber: über Soll
+          name: Überhitzung
+          formel: Ts (Sauggas) − TL (Verdampfung)
+          a: sensor.wp_sauggas_ts
+          b: sensor.wp_verdampfungstemperatur
+          unit: K
+          soll:
+            entity: sensor.wp_uberhitzung_soll
+            lo: -1
+            hi: 3
+            r_lo: -2
+            r_hi: 6
+        - key: unterkuehlung
+          name: Unterkühlung
+          formel: TH (Kondensation) − Ty (Kältemittel flüssig)
+          a: sensor.wp_kondensationstemperatur
+          b: sensor.wp_ty_kaltemittel_flussig
+          unit: K
+          zone:
+          - 0
+          - 1
+          - 10
+          - 13
+          text: 1 … 10 K
+        - key: heissgas
+          name: Heißgas-Überhitzung
+          formel: Td (Heißgas) − TH (Kondensation)
+          a: sensor.wp_heissgas_td
+          b: sensor.wp_kondensationstemperatur
+          unit: K
+          zone:
+          - 4
+          - 6
+          - 35
+          - 45
+          text: 6 … 35 K
+        - key: eev
+          wort_unter: am Anschlag
+          wort_ueber: fast ganz offen
+          name: Expansionsventil
+          formel: EEV-Schritte · Anschlag zu = P64
+          a: sensor.wp_eev_schritte
+          unit: Schritte
+          dec: 0
+          zone:
+          - -1000000000.0
+          - entity: sensor.wp_p64_eev_mindestoffnung
+            add: 3
+          - 420
+          - 1000000000.0
+          skala:
+          - 0
+          - 480
+          text: über P64, unter 420
+        - key: temphub
+          name: Temperaturhub
+          formel: TH (Kondensation) − TL (Verdampfung)
+          a: sensor.wp_kondensationstemperatur
+          b: sensor.wp_verdampfungstemperatur
+          unit: K
+          zone:
+          - -1000000000.0
+          - -1000000000.0
+          - entity: sensor.wp_vorlauf_tout
+            minus: sensor.wp_aussentemperatur
+            add: 15
+          - entity: sensor.wp_vorlauf_tout
+            minus: sensor.wp_aussentemperatur
+            add: 20
+          skala:
+          - 10
+          - 75
+          text: ≤ (TOut − Außen) + 15 K
+        - key: luft_verdampfung
+          name: Luft → Verdampfung
+          formel: Außen − TL (Verdampfung)
+          a: sensor.wp_aussentemperatur
+          b: sensor.wp_verdampfungstemperatur
+          unit: K
+          zone:
+          - 1
+          - 3
+          - 10
+          - 14
+          text: 3 … 10 K
+        - key: kondensation_vorlauf
+          name: Kondensation → Vorlauf
+          formel: TH (Kondensation) − TOut (Vorlauf)
+          a: sensor.wp_kondensationstemperatur
+          b: sensor.wp_vorlauf_tout
+          unit: K
+          zone:
+          - -1
+          - 0
+          - 6
+          - 10
+          text: 0 … 6 K
+        - key: spreizung
+          name: Spreizung Heizwasser
+          formel: TOut (Vorlauf) − TIn (Rücklauf)
+          a: sensor.wp_vorlauf_tout
+          b: sensor.wp_rucklauf_tin
+          unit: K
+          zone:
+          - 1
+          - 3
+          - 7
+          - 10
+          text: 3 … 7 K
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Verlauf 24 h
+    - type: history-graph
+      title: Kennwerte 24 h (nur bei laufendem Kompressor)
+      hours_to_show: 24
+      entities:
+      - sensor.wp_uberhitzung
+      - sensor.wp_unterkuhlung
+      - sensor.wp_temperaturhub
+      grid_options:
+        columns: 18
+    - type: history-graph
+      title: TH / TL / Außen / Vorlauf 24 h
+      hours_to_show: 24
+      entities:
+      - sensor.wp_kondensationstemperatur
+      - sensor.wp_verdampfungstemperatur
+      - sensor.wp_aussentemperatur
+      - sensor.wp_vorlauf_tout
+      grid_options:
+        columns: 18
+  - type: grid
+    column_span: 3
+    cards:
+    - type: heading
+      heading: Genaue Aufzeichnung Überhitzung / Unterkühlung
+    - type: markdown
+      title: Zeit im Richtbereich je Tag (ruhiger Betrieb)
+      grid_options:
+        columns: full
+      content: |-
+        {% set a = states['sensor.wp_uberhitzung_im_richtbereich_heute'].attributes if states['sensor.wp_uberhitzung_im_richtbereich_heute'] is defined else {} %}{% set ks = [('ueberhitzung','Überhitzung'),('unterkuehlung','Unterkühlung'),('heissgas','Heißgas'),('eev','EEV'),('temphub','Hub'),('luft_verdampfung','Luft→TL'),('kondensation_vorlauf','TH→TOut'),('spreizung','Spreizung')] %}{% macro tabelle(tage) %}| Tag | {% for k, n in ks %}{{ n }} | {% endfor %}
+        |:--|{% for k in ks %}--:|{% endfor %}
+        {% for t in tage %}| {{ 'heute' if t.tag == 'heute' else t.tag[8:10] ~ '.' ~ t.tag[5:7] ~ '.' }} | {% for k, n in ks %}{% set w = t.werte.get(k) %}{% if w and w.im_prozent is not none %}{{ '🟢' if w.im_prozent >= 90 else ('🟡' if w.im_prozent >= 70 else '🔴') }} {{ w.im_prozent }} %{% else %}–{% endif %} | {% endfor %}
+        {% endfor %}{% endmacro %}{% set verlauf = a.verlauf or [] %}{{ tabelle([{'tag': 'heute', 'werte': a.heute or {}}] + verlauf[:13]) }}{% if verlauf | length > 13 %}
+        <details><summary><b>Ältere Tage ({{ verlauf | length - 13 }} weitere, bis 30 Tage zurück)</b></summary>
+
+        {{ tabelle(verlauf[13:]) }}
+        </details>
+        {% endif %}
+        🟢 ≥ 90 % · 🟡 ≥ 70 % · 🔴 darunter — Anteil der Zeit im Richtbereich der Ampel.
+
+        <details><summary><b>So liest du die Tabelle</b></summary>
+
+        Jede Zeile ist ein Tag, jede Spalte ein Kennwert der Ampel. Die Zahl sagt, wie viel Prozent der Zeit der Wert an diesem Tag im **Richtbereich** lag.
+
+        **Gezählt** wird nur im ruhigen Betrieb: Kompressor seit mindestens 15 Minuten an, seit 10 Minuten nicht abgetaut, keine Ölrückführung. Bewertet wird das **gleitende 5-Minuten-Mittel** – das normale Pendeln des Ventils um sein Soll zählt so nicht als Abweichung.
+
+        **Worauf achten:** Einzelne gelbe Tage sind normal (z. B. an sehr milden oder sehr kalten Tagen). Auffällig ist, wenn ein Kennwert **über mehrere Tage** gelb oder rot bleibt oder **langsam schlechter** wird – das passiert z. B. bei einem schleichenden Kältemittelverlust oder einem verschmutzten Filter.
+        </details>
+        <details><summary><b>Was die Spalten bedeuten</b></summary>
+
+        | Spalte | Richtbereich | daneben heißt meist |
+        |:--|:--|:--|
+        | **Überhitzung** | Soll −1 … +3 K | darunter: Ventil zu weit offen / zu viel Kältemittel · darüber: zu wenig Kältemittel, oft auch bei sehr wenig Leistung |
+        | **Unterkühlung** | 1 … 10 K | darüber: eher zu viel Kältemittel · darunter: eher zu wenig |
+        | **Heißgas** (Td − TH) | 6 … 35 K | darunter: Gas kommt fast nass zum Verdichter · darüber: Verdichter läuft heiß |
+        | **EEV** | über P64, unter 420 Schritten | am Anschlag zu bzw. fast ganz offen – das Ventil hat keinen Spielraum mehr |
+        | **Hub** (TH − TL) | bis (TOut − Außen) + 15 K | darüber: Wärme kommt schlecht von der Luft ins Kältemittel oder vom Kältemittel ins Wasser |
+        | **Luft → TL** | 3 … 10 K | darüber: Verdampfer vereist oder Lüfter fördert zu wenig |
+        | **TH → TOut** | 0 … 6 K | darüber: zu wenig Durchfluss oder verschmutzter Plattenwärmetauscher |
+        | **Spreizung** | 3 … 7 K | darüber: zu wenig Durchfluss (Filter, Ventile, Luft) |
+
+        Die Details (Minuten darunter/darüber, wie oft, längste Abweichung) stehen in den Attributen von „Überhitzung im Richtbereich heute“. Die Richtbereiche sind Erfahrungswerte für R290-Wärmepumpen, keine Herstellerangaben.
+        </details>
+    - type: history-graph
+      title: Überhitzung und Unterkühlung – genaue Aufzeichnung 48 h (jeder Messwert, nur bei laufendem Kompressor)
+      hours_to_show: 48
+      grid_options:
+        columns: full
+      entities:
+      - entity: sensor.wp_uberhitzung
+        name: Überhitzung Ist (Ts − TL)
+      - entity: sensor.wp_uberhitzung_soll
+        name: Überhitzung Soll (P92–P96)
+      - entity: sensor.wp_unterkuhlung
+        name: Unterkühlung (TH − Ty)
+      - entity: sensor.wp_heissgas_uberhitzung
+        name: Heißgas-Überhitzung (Td − TH)
+    - type: statistics-graph
+      title: Überhitzung – Tageswerte 30 Tage (min / Mittel / max)
+      entities:
+      - entity: sensor.wp_uberhitzung
+        name: Überhitzung (Ts − TL)
+      stat_types:
+      - min
+      - mean
+      - max
+      period: day
+      days_to_show: 30
+      chart_type: line
+      grid_options:
+        columns: 18
+    - type: statistics-graph
+      title: Unterkühlung – Tageswerte 30 Tage (min / Mittel / max)
+      entities:
+      - entity: sensor.wp_unterkuhlung
+        name: Unterkühlung (TH − Ty)
+      stat_types:
+      - min
+      - mean
+      - max
+      period: day
+      days_to_show: 30
+      chart_type: line
+      grid_options:
+        columns: 18
+    - type: statistics-graph
+      title: Überhitzung und Unterkühlung 7 Tage (Stundenmittel)
+      entities:
+      - entity: sensor.wp_uberhitzung
+        name: Überhitzung
+      - entity: sensor.wp_unterkuhlung
+        name: Unterkühlung
+      - entity: sensor.wp_heissgas_uberhitzung
+        name: Heißgas-Überhitzung
+      stat_types:
+      - mean
+      period: hour
+      days_to_show: 7
+      chart_type: line
+      grid_options:
+        columns: full
+    - type: history-graph
+      title: Füllmengen-Vermutung 30 Tage
+      hours_to_show: 720
+      grid_options:
+        columns: full
+      entities:
+      - entity: sensor.wp_kaltemittel_fullmenge_vermutung
+        name: Füllmenge (Vermutung)
 - title: Fehler
   path: fehler
   icon: mdi:alert

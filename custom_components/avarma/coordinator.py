@@ -57,6 +57,14 @@ def period_key(kind: str, now: datetime) -> str:
     return str(now.year)
 
 
+KB_MITTEL_S = 300  # s: Zeit im Richtbereich wird am gleitenden 5-min-Mittel bewertet
+HUB_PLUS = 15.0  # K: Temperaturhub gut bis (TOut − Außen) + HUB_PLUS
+FUELL_N = 120  # Proben (je 1 min stabiler Betrieb) für die Füllmengen-Vermutung
+FUELL_MIN = 30
+FUELL_MAX_ALTER = 2 * 86400  # s; ältere Proben verfallen
+EEV_FAST_OFFEN = 420  # von 480 Schritten
+
+
 def s16(v: int | None) -> int | None:
     if v is None:
         return None
@@ -90,6 +98,13 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self._g_ts: float | None = None
         self._ui_ts: float | None = None
         self._th_ts: float | None = None
+        self._abw_ts: float | None = None  # letzte Abfrage für den Abtau-Wärmeentzug
+        self._kk_run = None  # monotonic: Kompressor läuft seit
+        self._kk_stabil = False  # ruhiger Betrieb (siehe _track_fuellung)
+        self._kb_ts: float | None = None  # letzte Abfrage für die Zeit im Richtbereich
+        self._kb_lauf: dict[str, list] = {}  # je Kennwert: [Zustand, Beginn ts] der laufenden Abweichung
+        self._kb_mittel: dict[str, list] = {}  # je Kennwert: (ts, Wert) der letzten 5 min
+        self._kk_stoer = 0.0  # monotonic: zuletzt Abtauen/Ölrückführung/Kühlen
         self._saved_at = 0.0
 
     # ------------------------------------------------------------ Register
@@ -446,6 +461,9 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self._track_ext(now)
         self._track_spannung(now)
         self._track_strom_faktor(now)
+        self._track_fuellung(ts, mono, running)
+        self._track_bereiche(now, ts)
+        self._track_abtau_waerme(now, ts)
         for kind in ("waerme", "strom", "ren"):
             src = self.energy_today(kind)
             if src is None:
@@ -533,6 +551,265 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         if self.spannung_quelle == _const.SPANNUNG_WP:
             return 1
         return (self.acc.get("uk_tag") or [None, 1])[1]
+
+    # ------------------------------------------------------------ Zeit im Richtbereich (Kältekreis)
+    def kk_werte(self) -> dict[str, tuple[float | None, float, float]]:
+        """Kennwerte der Kältekreis-Ampel mit Richtbereich (Wert, unten, oben) – wie in der Ampel-Karte."""
+        td, ts_, ty, tl, th = (self._t10(r) for r in (4359, 4361, 4364, 4385, 4386))
+        vl, rl, ta, eev, p64 = self._t10(4366), self._t10(4365), self._t10(4360), self.u(4376), self.u(addr(64))
+        soll = self.ueberhitzung_soll()[0]
+        d = lambda a, b: None if a is None or b is None else round(a - b, 1)  # noqa: E731
+        return {
+            "ueberhitzung": (d(d(ts_, tl), soll), -1.0, 3.0),  # Abweichung vom Soll
+            "unterkuehlung": (d(th, ty), 1.0, 10.0),
+            "heissgas": (d(td, th), 6.0, 35.0),
+            "eev": (None if eev is None or p64 is None else float(eev), (p64 or 0) + 3.0, 420.0),
+            # Hub abhängig vom Temperaturunterschied Wasser – Luft: gut, wenn höchstens 15 K mehr als TOut − Außen
+            "temphub": (d(th, tl), -1e9, (vl - ta + HUB_PLUS) if vl is not None and ta is not None else 1e9),
+            "luft_verdampfung": (d(ta, tl), 3.0, 10.0),
+            "kondensation_vorlauf": (d(th, vl), 0.0, 6.0),
+            "spreizung": (d(vl, rl), 3.0, 7.0),
+        }
+
+    def _track_bereiche(self, now: datetime, ts: float) -> None:
+        """Je Tag und Kennwert: Sekunden im Richtbereich, darunter, darüber (nur ruhiger Betrieb), wie oft hinaus
+        (ab 60 s) und die längste Abweichung. Die letzten 30 Tage bleiben als Verlauf."""
+        last, self._kb_ts = self._kb_ts, ts
+        kb = self.acc.setdefault("kk_bereich", {"tag": period_key("day", now), "werte": {}, "verlauf": []})
+        tag = period_key("day", now)
+        if kb["tag"] != tag:
+            for k, (z, t0) in list(self._kb_lauf.items()):  # laufende Abweichung dem alten Tag zuschlagen
+                self._kb_ende(kb["werte"].setdefault(k, {}), z, ts - t0)
+            self._kb_lauf = {k: [z, ts] for k, (z, _) in self._kb_lauf.items()}
+            if kb["werte"]:
+                kb["verlauf"].append({"tag": kb["tag"], "werte": kb["werte"]})
+                del kb["verlauf"][:-30]
+            kb["tag"], kb["werte"] = tag, {}
+        dt_s = 0 if last is None else ts - last
+        if not self._kk_stabil or not 0 < dt_s <= 120:
+            for k, (z, t0) in list(self._kb_lauf.items()):
+                self._kb_ende(kb["werte"].setdefault(k, {}), z, ts - t0)
+            self._kb_lauf, self._kb_mittel = {}, {}
+            return
+        werte = self.kk_werte()
+        soll = self.ueberhitzung_soll()
+        mittel = {}  # bewertet wird das Mittel der letzten 5 min – normales Pendeln des Ventils zählt so nicht als Abweichung
+        for k, (v, _, _) in werte.items():
+            q = self._kb_mittel.setdefault(k, [])
+            if v is not None:
+                q.append((ts, v))
+            while q and q[0][0] < ts - KB_MITTEL_S:
+                q.pop(0)
+            mittel[k] = round(sum(x for _, x in q) / len(q), 2) if q and ts - q[0][0] >= 60 else None
+        self.acc["kk_letzt"] = {"ts": round(ts), "soll": soll[0], "parameter": f"P{soll[1]}" if soll[1] else None,
+                                "werte": {k: (round(v + soll[0], 1) if k == "ueberhitzung" and v is not None and soll[0] is not None else v)
+                                          for k, (v, _, _) in werte.items()}}
+        for k, (_, lo, hi) in werte.items():
+            v = mittel.get(k)
+            if v is None:
+                continue
+            z = "unter" if v < lo else "ueber" if v > hi else "im"
+            w = kb["werte"].setdefault(k, {})
+            w[z] = round(w.get(z, 0) + dt_s)
+            lauf = self._kb_lauf.get(k)
+            if lauf and lauf[0] != z:
+                self._kb_ende(w, lauf[0], ts - lauf[1])
+                lauf = None
+            if lauf is None:
+                self._kb_lauf[k] = [z, ts]
+
+    @staticmethod
+    def _kb_ende(w: dict, z: str, dauer: float) -> None:
+        """Abweichung beendet: ab 60 s zählt sie als „einmal hinaus“, die längste wird gemerkt."""
+        if z == "im" or dauer < 60:
+            return
+        w[f"n_{z}"] = w.get(f"n_{z}", 0) + 1
+        w[f"max_{z}"] = max(w.get(f"max_{z}", 0), round(dauer))
+
+    def kk_bereich(self) -> dict:
+        """Heute je Kennwert (Minuten, Anteil, Anzahl, längste – laufende Abweichung eingerechnet) und Verlauf."""
+        kb = self.acc.get("kk_bereich") or {}
+        jetzt = time.time()
+
+        def auf(werte, lauf=None):
+            out = {}
+            for k, w in werte.items():
+                w = dict(w)
+                if lauf and k in lauf and lauf[k][0] != "im":
+                    z, dauer = lauf[k][0], jetzt - lauf[k][1]
+                    if dauer >= 60:
+                        w[f"n_{z}"] = w.get(f"n_{z}", 0) + 1
+                        w[f"max_{z}"] = max(w.get(f"max_{z}", 0), round(dauer))
+                ges = w.get("im", 0) + w.get("unter", 0) + w.get("ueber", 0)
+                out[k] = {"min_gesamt": round(ges / 60), "im_prozent": round(100 * w.get("im", 0) / ges) if ges else None,
+                          **{f"{z}_min": round(w.get(z, 0) / 60) for z in ("unter", "ueber")},
+                          **{f"{z}_prozent": round(100 * w.get(z, 0) / ges) if ges else None for z in ("unter", "ueber")},
+                          **{f"{z}_mal": w.get(f"n_{z}", 0) for z in ("unter", "ueber")},
+                          **{f"{z}_laengste_min": round(w.get(f"max_{z}", 0) / 60) for z in ("unter", "ueber")}}
+            return out
+        heute = auf(kb.get("werte") or {}, self._kb_lauf if kb.get("tag") == period_key("day", dt_util.now()) else None)
+        lz = self.acc.get("kk_letzt")
+        buf = self.acc.get("kk_buf")
+        if not lz and buf:  # noch keine Momentaufnahme: letzte Füllmengen-Probe (ohne Hub und Luft → TL)
+            b, (soll, p) = buf[-1], self.ueberhitzung_soll()
+            lz = {"ts": b[0], "soll": soll, "parameter": f"P{p}" if p else None,
+                  "werte": {"ueberhitzung": None if soll is None else round(b[2] + soll, 1), "unterkuehlung": b[1], "heissgas": b[3],
+                            "eev": b[4], "kondensation_vorlauf": b[5], "spreizung": b[6]}}
+        zuletzt = None if not lz else {
+            "zeit": dt_util.as_local(dt_util.utc_from_timestamp(lz["ts"])).strftime("%d.%m. %H:%M"),
+            "soll": lz.get("soll"), "parameter": lz.get("parameter"), "werte": lz.get("werte")}
+        return {"heute": heute, "zuletzt": zuletzt,
+                "verlauf": [{"tag": v["tag"], "werte": auf(v["werte"])} for v in reversed(kb.get("verlauf") or [])]}
+
+    # ------------------------------------------------------------ Wärmeentzug beim Abtauen
+    @property
+    def abtau_abziehen(self) -> bool:
+        """Option: Wärmeentzug beim Abtauen für COP/JAZ von der Wärme abziehen (ehrliche Bilanz)."""
+        return bool(self.entry.options.get(_const.CONF_ABTAU))
+
+    def _track_abtau_waerme(self, now: datetime, ts: float) -> None:
+        """Wärme, die das Heizwasser abgibt (Durchfluss × Spreizung < 0 – praktisch nur beim Abtauen), je Tag/Woche/
+        Monat/Jahr zählen. Läuft immer mit, damit beim Einschalten der Option schon Werte da sind."""
+        last, self._abw_ts = self._abw_ts, ts
+        q, vl, rl = self.u(4368), self.s(4366), self.s(4365)
+        if last is None or q is None or vl is None or rl is None or -32768 in (vl, rl):
+            return
+        dt_s = ts - last
+        kw = (q / 10) * ((vl - rl) / 10) * 0.0698
+        abw = self.acc.setdefault("abw", {"seit": now.strftime("%d.%m.%Y")})
+        for p in ("day", "week", "month", "year"):
+            key = period_key(p, now)
+            if abw.get(p, [None])[0] != key:
+                abw[p] = [key, 0.0]
+        if kw >= 0 or not 0 < dt_s <= 120:
+            return
+        kwh = -kw * dt_s / 3600 * (self.waerme_abgleich or 1.0)
+        for p in ("day", "week", "month", "year"):
+            abw[p][1] = round(abw[p][1] + kwh, 4)
+
+    def abtau_kwh(self, p: str) -> float | None:
+        """Wärmeentzug beim Abtauen im laufenden Zeitraum (day/week/month/year) in kWh."""
+        v = (self.acc.get("abw") or {}).get(p)
+        if not v or v[0] != period_key(p, dt_util.now()):
+            return 0.0 if v else None
+        return round(v[1], 2)
+
+    def waerme_netto(self, brutto: float | None, p: str) -> float | None:
+        """Wärme für COP/JAZ: mit Option abzüglich Wärmeentzug beim Abtauen, sonst unverändert."""
+        if brutto is None or not self.abtau_abziehen:
+            return brutto
+        return round(max(brutto - (self.abtau_kwh(p) or 0.0), 0.0), 2)
+
+    # ------------------------------------------------------------ Kältemittel-Füllmenge (Vermutung)
+    def _t10(self, reg: int) -> float | None:
+        v = self.s(reg)
+        return None if v is None or v == -32768 else v / 10
+
+    def ueberhitzung_soll(self) -> tuple[float | None, int | None]:
+        """Eingestellte Soll-Überhitzung (Sauggas) der WP und welcher Parameter gerade gilt.
+
+        Heizen nach Außentemperatur: P92 (≤ −5 °C), P93 (−5…5 °C), P94 (5…25 °C), P96 (≥ 25 °C); Kühlen: P95.
+        Werkseitig je Modell verschieden (z. B. 9 kW 2–2,5 K, viele 3T-Modelle 0,5 K).
+        """
+        if self.u(REG_MODE) in (4, 5):
+            p = 95
+        else:
+            t = self._t10(4360)
+            if t is None:
+                return None, None
+            p = 92 if t <= -5 else 93 if t < 5 else 94 if t < 25 else 96
+        v = self.s(addr(p))
+        return (None if v is None else v / 10), p
+
+    def _track_fuellung(self, ts: float, mono: float, running: bool | None) -> None:
+        """Eine Probe je Minute aus stabilem Betrieb: Kompressor ≥ 15 min an, seit 10 min kein Abtauen, keine
+        Ölrückführung, nicht Kühlen. Die letzten FUELL_N Proben (≈ 2 h Laufzeit) bleiben gespeichert."""
+        self._kk_stabil = False
+        if not running:
+            self._kk_run = None
+            return
+        if self._kk_run is None:
+            self._kk_run = mono
+        if ((self.u(_const.REG_STATUS) or 0) & (1 << 4)) or ((self.u(_const.REG_OIL) or 0) & 1) or self.u(REG_MODE) in (4, 5):
+            self._kk_stoer = mono
+        if mono - self._kk_run < 900 or (self._kk_stoer and mono - self._kk_stoer < 600):
+            return
+        self._kk_stabil = True
+        buf = self.acc.setdefault("kk_buf", [])
+        if buf and ts - buf[-1][0] < 60:
+            return
+        td, ts_, ty, tl, th = (self._t10(r) for r in (4359, 4361, 4364, 4385, 4386))
+        vl, rl, eev = self._t10(4366), self._t10(4365), self.u(4376)
+        soll = self.ueberhitzung_soll()[0]
+        if None in (td, ts_, ty, tl, th, vl, rl, eev, soll):
+            return
+        buf.append([round(ts), round(th - ty, 1), round(ts_ - tl - soll, 1), round(td - th, 1), eev,
+                    round(th - vl, 1), round(vl - rl, 1)])
+        del buf[:-FUELL_N]
+        while buf and buf[0][0] < ts - FUELL_MAX_ALTER:  # alte Proben (z. B. nach Tagen ohne Lauf) zählen nicht mehr
+            buf.pop(0)
+
+    def fuellung(self) -> tuple[str, dict]:
+        """Vermutung zur Kältemittel-Füllmenge aus den Medianen der letzten Proben (siehe _track_fuellung)."""
+        buf = [b for b in self.acc.get("kk_buf") or [] if b[0] >= time.time() - FUELL_MAX_ALTER]
+        n = len(buf)
+        if n < FUELL_MIN:
+            return "zu wenig Daten", {"proben": n, "proben_noetig": FUELL_MIN,
+                                      "hinweis": "Bewertet wird erst nach etwa 30 Minuten stabilem Kompressorbetrieb."}
+
+        def med(i):
+            xs = sorted(b[i] for b in buf)
+            return xs[n // 2] if n % 2 else round((xs[n // 2 - 1] + xs[n // 2]) / 2, 1)
+        sc, shd, dsh, eev, appr, spr = (med(i) for i in range(1, 7))
+        p64, p32 = self.u(addr(64)), self.u(addr(32))
+        ev = [b[4] for b in buf]
+        anschlag = p64 if p64 is not None else 0  # P64 unbekannt: Kriterium „am Anschlag“ greift nicht
+        am_min = round(100 * sum(1 for e in ev if e <= anschlag + 2) / n) if p64 is not None else 0
+        offen = round(100 * sum(1 for e in ev if e > EEV_FAST_OFFEN) / n)
+        k = [  # (Richtung, Kennwert, Wert, Einheit, Bedingung, erfüllt)
+            ("zu viel", "Unterkühlung (TH − Ty)", sc, "K", "> 10 K", sc > 10),
+            ("zu viel", "Heißgas-Überhitzung (Td − TH)", dsh, "K", "< 6 K", dsh < 6),
+            ("zu viel", "Überhitzung unter Soll", shd, "K", "< −1,5 K", shd < -1.5),
+            ("zu viel", "Kondensation über Vorlauf (TH − TOut), Spreizung ≤ 7 K", appr, "K", "> 6 K", appr > 6 and spr <= 7),
+            ("zu viel", f"EEV am Anschlag zu (Mindestöffnung P64 = {anschlag}), Überhitzung nicht über Soll", am_min, "% der Zeit",
+             "> 50 %", am_min > 50 and shd < 1),
+            ("zu wenig", "Unterkühlung (TH − Ty)", sc, "K", "< 2 K", sc < 2),
+            ("zu wenig", "Heißgas-Überhitzung (Td − TH)", dsh, "K", "> 35 K", dsh > 35),
+            ("zu wenig", "Überhitzung über Soll", shd, "K", "> 4 K", shd > 4),
+            ("zu wenig", f"EEV fast ganz offen (> {EEV_FAST_OFFEN} von 480 Schritten)", offen, "% der Zeit", "> 50 %", offen > 50),
+        ]
+        viel = sum(1 for r, *_, ok in k if ok and r == "zu viel")
+        wenig = sum(1 for r, *_, ok in k if ok and r == "zu wenig")
+        zust = []  # weitere Auffälligkeiten des Ventils, die nicht direkt auf die Füllmenge zeigen
+        if p32 is not None and p32 != 3:
+            zust.append(f"EEV-Regelart P32 = {p32} (nicht 3 = Sauggas-Überhitzung) – die Überhitzungs-Kriterien sagen dann wenig.")
+        spanne = max(ev) - min(ev)
+        if n >= 60 and spanne <= 3:
+            wo = ("auf der Mindestöffnung P64" if p64 is not None and min(ev) <= anschlag + 2 else "ganz offen" if min(ev) > EEV_FAST_OFFEN
+                  else f"bei {min(ev)} Schritten")
+            zust.append(f"Das Ventil bewegt sich nicht: {n} min lang {wo} (Spanne {spanne} Schritte)"
+                        + (f", obwohl die Überhitzung {shd:+.1f} K vom Soll abweicht – regelt die EEV noch?".replace(".", ",", 1) if abs(shd) > 2 else "."))
+        elif am_min > 50 and not (am_min > 50 and shd < 1):
+            zust.append(f"Das Ventil steht {am_min} % der Zeit auf der Mindestöffnung P64 ({anschlag}), die Überhitzung liegt aber über Soll.")
+        if viel and wenig:
+            st = "widersprüchlich"
+        elif viel >= 3 or wenig >= 3:
+            st = "Verdacht: " + ("zu viel" if viel else "zu wenig") + " Kältemittel"
+        elif viel == 2 or wenig == 2:
+            st = "Tendenz: eher " + ("zu viel" if viel else "zu wenig")
+        else:
+            st = "unauffällig"
+        return st, {
+            "proben": n, "seit": dt_util.as_local(dt_util.utc_from_timestamp(buf[0][0])).strftime("%d.%m. %H:%M"),
+            "letzte_probe": dt_util.as_local(dt_util.utc_from_timestamp(buf[-1][0])).strftime("%d.%m. %H:%M"),
+            "unterkuehlung_k": sc, "ueberhitzung_abweichung_k": shd, "heissgas_ueberhitzung_k": dsh, "eev_schritte": eev,
+            "kondensation_ueber_vorlauf_k": appr, "spreizung_k": spr,
+            "eev_am_minimum_prozent": am_min, "eev_ganz_offen_prozent": offen, "eev_spanne": spanne, "p64_mindestoeffnung": p64,
+            "p32_regelart": p32, "anzeichen_zu_viel": viel, "anzeichen_zu_wenig": wenig,
+            "kriterien_je_richtung": sum(1 for x in k if x[0] == "zu viel"), "zustaende": zust,
+            "kriterien": [{"richtung": r, "kennwert": name, "wert": v, "einheit": e, "grenze": g, "erfuellt": ok}
+                          for r, name, v, e, g, ok in k],
+        }
 
     def _track_spannung(self, now: datetime) -> None:
         acc, day = self.acc, period_key("day", now)

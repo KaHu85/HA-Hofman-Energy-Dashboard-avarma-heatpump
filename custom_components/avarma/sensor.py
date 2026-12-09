@@ -146,6 +146,21 @@ class UebergangSensor(CalcSensor):
     _unrecorded_attributes = frozenset({"verlauf"})
 
 
+class BereichSensor(CalcSensor):
+    """Zeit im Richtbereich: Zustand = Überhitzung heute in %, alle Kennwerte und der Verlauf nur als Attribute."""
+    _unrecorded_attributes = frozenset({"heute", "verlauf", "zuletzt"})
+
+
+class FuellSensor(CalcSensor):
+    """Füllmengen-Vermutung: Kennwerte ändern sich minütlich – nur der Zustand kommt in den Verlauf."""
+    _unrecorded_attributes = frozenset({"proben", "seit", "letzte_probe", "unterkuehlung_k", "ueberhitzung_abweichung_k",
+                                        "heissgas_ueberhitzung_k", "eev_schritte", "kondensation_ueber_vorlauf_k",
+                                        "spreizung_k", "anzeichen_zu_viel", "anzeichen_zu_wenig", "kriterien",
+                                        "eev_am_minimum_prozent", "eev_ganz_offen_prozent", "eev_spanne", "p64_mindestoeffnung",
+                                        "p32_regelart", "kriterien_je_richtung", "zustaende",
+                                        "proben_noetig", "hinweis"})
+
+
 def _t(c, reg):
     v = c.s(reg)
     return None if v is None or v == -32768 else v / 10
@@ -192,7 +207,7 @@ class SavingsSensor(AvarmaEntity, SensorEntity):
 
 
 # Neue Sensoren bekommen feste Entity-IDs (wp_…), auch wenn das Gerät umbenannt wurde
-FIXED_IDS = {"cop_aktuell": "sensor.wp_cop_aktuell"}
+FIXED_IDS = {"cop_aktuell": "sensor.wp_cop_aktuell", "heissgas_ueberhitzung": "sensor.wp_heissgas_uberhitzung"}
 WP_VGL_IDS = {"strom_heute_wp": "sensor.wp_strom_heute_wp", "leistung_el_wp": "sensor.wp_leistung_elektrisch_wp",
               "waerme_heute_wp": "sensor.wp_warme_heute_wp", "waermeleistung_wp": "sensor.wp_thermische_leistung_wp"}
 
@@ -208,22 +223,19 @@ def _cop_now(c):
     return round(_thermal_kw(c) * 1000 / p, 2)
 
 
-def _sh_soll(c) -> tuple[float | None, int | None]:
-    """Eingestellte Soll-Überhitzung (Sauggas) der WP und welcher Parameter gerade gilt.
+def _cop_attrs(p, w_fn, s_fn):
+    """COP/JAZ mit Option „Abtauen gegenrechnen“: Brutto-Wert (wie WP/Zähler) und Wärmeentzug als Attribute."""
+    def fn(c):
+        w, st, ab = w_fn(c), s_fn(c), c.abtau_kwh(p)
+        return {"ohne_abtau_abzug": _ratio(w, st), "waerme_brutto_kwh": w, "abtau_waerme_kwh": ab,
+                "waerme_netto_kwh": c.waerme_netto(w, p),
+                "abtau_anteil_prozent": round(100 * ab / w, 1) if w and ab is not None else None,
+                "abtau_erfasst_seit": (c.acc.get("abw") or {}).get("seit")}
+    return fn
 
-    Heizen nach Außentemperatur: P92 (≤ −5 °C), P93 (−5…5 °C), P94 (5…25 °C), P96 (≥ 25 °C); Kühlen: P95.
-    Werkseitig je Modell verschieden (z. B. 9 kW 2–2,5 K, viele 3T-Modelle 0,5 K).
-    """
-    if c.u(4097) in (4, 5):
-        p = 95
-    else:
-        t = c.s(4360)
-        if t is None:
-            return None, None
-        t /= 10
-        p = 92 if t <= -5 else 93 if t < 5 else 94 if t < 25 else 96
-    v = c.s(addr(p))
-    return (None if v is None else v / 10), p
+
+def _sh_soll(c) -> tuple[float | None, int | None]:
+    return c.ueberhitzung_soll()
 
 
 def _power_attrs(c):
@@ -288,7 +300,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ("strom_heute", "Strom heute", lambda c: c.energy_today("strom"), "kWh", E, TI, None),
         ("waerme_monat_disp", "Wärme Monat" if xw else "Wärme Monat (Display)", lambda c: c.energy_month_display("waerme"), "kWh", E, None, None),
         ("strom_monat_disp", "Strom Monat" if xs else "Strom Monat (Display)", lambda c: c.energy_month_display("strom"), "kWh", E, None, None),
-        ("cop_heute", "COP heute", lambda c: _ratio(c.energy_today("waerme"), c.energy_today("strom")),
+        ("cop_heute", "COP heute", lambda c: _ratio(c.waerme_netto(c.energy_today("waerme"), "day"), c.energy_today("strom")),
          None, None, None, "mdi:approximately-equal"),
         ("betrieb_text", "Betrieb aktuell", lambda c: BETRIEB.get(c.u(4612), "unbekannt"), None, None, None, None),
         ("uhr", "Uhr", _clock, None, None, None, "mdi:clock-outline"),
@@ -297,27 +309,52 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ("strom_jahr_wp", "Strom Jahr" if xs else "Strom Jahr (WP-Zähler)", lambda c: c.energy_year("strom"), "kWh", E, None, None),
         ("ren_monat_disp", "Erneuerbar Monat (Display)", lambda c: c.energy_month_display("ren"), "kWh", E, None, None),
         ("ren_jahr_wp", "Erneuerbar Jahr (WP-Zähler)", lambda c: c.energy_year("ren"), "kWh", E, None, None),
-        ("cop_woche", "COP Woche", lambda c: _ratio(c.acc.get("e_waerme_week"), c.acc.get("e_strom_week")),
+        ("cop_woche", "COP Woche", lambda c: _ratio(c.waerme_netto(c.acc.get("e_waerme_week"), "week"), c.acc.get("e_strom_week")),
          None, None, None, "mdi:approximately-equal"),
-        ("cop_monat", "COP Monat", lambda c: _ratio(c.energy_month_display("waerme"), c.energy_month_display("strom")),
+        ("cop_monat", "COP Monat", lambda c: _ratio(c.waerme_netto(c.energy_month_display("waerme"), "month"), c.energy_month_display("strom")),
          None, None, None, "mdi:approximately-equal"),
-        ("jaz", "JAZ Jahr", lambda c: _ratio(c.energy_year("waerme"), c.energy_year("strom")),
+        ("jaz", "JAZ Jahr", lambda c: _ratio(c.waerme_netto(c.energy_year("waerme"), "year"), c.energy_year("strom")),
          None, None, None, "mdi:approximately-equal"),
         ("cop_aktuell", "COP aktuell", _cop_now, None, None, MS, "mdi:approximately-equal"),
         ("ueberhitzung", "Überhitzung", _kk(4361, 4385), "K", None, MS, "mdi:thermometer-chevron-up"),
         ("unterkuehlung", "Unterkühlung", _kk(4386, 4364), "K", None, MS, "mdi:thermometer-chevron-down"),
         ("temphub", "Temperaturhub", _kk(4386, 4385), "K", None, MS, "mdi:arrow-expand-vertical"),
+        ("heissgas_ueberhitzung", "Heißgas-Überhitzung", _kk(4359, 4386), "K", None, MS, "mdi:thermometer-chevron-up"),
         ("laufzeit_heute", "Kompressor Laufzeit heute", lambda c: c.runtime_today_h(), "h", H, MS, "mdi:timer"),
         ("starts_24h", "Kompressor Starts 24 h", lambda c: c.starts_24h(), "Starts", None, MS, "mdi:counter"),
     ]
+    cop_p = {"cop_heute": ("day", lambda c: c.energy_today("waerme"), lambda c: c.energy_today("strom")),
+             "cop_woche": ("week", lambda c: c.acc.get("e_waerme_week"), lambda c: c.acc.get("e_strom_week")),
+             "cop_monat": ("month", lambda c: c.energy_month_display("waerme"), lambda c: c.energy_month_display("strom")),
+             "jaz": ("year", lambda c: c.energy_year("waerme"), lambda c: c.energy_year("strom"))}
     for key, name, fn, unit, dclass, sclass, icon in calc:
         ent = CalcSensor(c, key, name, fn, unit, dclass, sclass, icon)
+        if key in cop_p and c.abtau_abziehen:
+            ent.attrs_fn = _cop_attrs(*cop_p[key])
         if key in FIXED_IDS:
             ent.pin(FIXED_IDS[key])
         ents.append(ent)
+    if c.abtau_abziehen:  # nur mit Option „Wärmeentzug beim Abtauen gegenrechnen“
+        for p, key, name, sc in (("day", "abtau_waerme_heute", "Abtau-Wärmeentzug heute", TI),
+                                 ("week", "abtau_waerme_woche", "Abtau-Wärmeentzug Woche", None),
+                                 ("month", "abtau_waerme_monat", "Abtau-Wärmeentzug Monat", None),
+                                 ("year", "abtau_waerme_jahr", "Abtau-Wärmeentzug Jahr", None)):
+            ent = CalcSensor(c, key, name, (lambda p: lambda c: c.abtau_kwh(p))(p), "kWh", E, sc, "mdi:snowflake-melt",
+                             attrs=(lambda p: lambda c: {"erfasst_seit": (c.acc.get("abw") or {}).get("seit")})(p), prec=2)
+            ent.pin(f"sensor.wp_{key.replace('ae', 'a')}")
+            ents.append(ent)
     ent = CalcSensor(c, "ueberhitzung_soll", "Überhitzung Soll", lambda c: _sh_soll(c)[0], "K", None, MS,
                      "mdi:thermometer-check", attrs=lambda c: {"parameter": f"P{_sh_soll(c)[1]}" if _sh_soll(c)[1] else None})
     ent.pin("sensor.wp_uberhitzung_soll")
+    ents.append(ent)
+    ent = BereichSensor(c, "kk_richtbereich", "Überhitzung im Richtbereich heute",
+                        lambda c: (c.kk_bereich()["heute"].get("ueberhitzung") or {}).get("im_prozent"), "%", None, MS,
+                        "mdi:chart-timeline-variant", attrs=lambda c: c.kk_bereich(), prec=0)
+    ent.pin("sensor.wp_uberhitzung_im_richtbereich_heute")
+    ents.append(ent)
+    ent = FuellSensor(c, "kaeltemittel_fuellung", "Kältemittel-Füllmenge (Vermutung)", lambda c: c.fuellung()[0], None, None, None,
+                     "mdi:gauge", attrs=lambda c: c.fuellung()[1])
+    ent.pin("sensor.wp_kaltemittel_fullmenge_vermutung")
     ents.append(ent)
     ent = CalcSensor(c, "leistung_el", "Leistung elektrisch", lambda c: c.electric_power(), "W",
                      SensorDeviceClass.POWER, MS, "mdi:flash", attrs=_power_attrs)

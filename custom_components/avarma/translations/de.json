@@ -66,7 +66,8 @@
               "wp_vergleich": "In den Graphen (Energie pro Tag, Leistung, Strom) zusätzlich die Werte der WP zeigen",
               "spannung_quelle": "Spannung für U × I",
               "spannung_sensor": "Spannung: eigener Sensor (V, z. B. Shelly oder Zähler; bei 3-phasig die Phasenspannung ≈ 230 V)",
-              "spannung_wert": "Spannung: fester Wert (V)"
+              "spannung_wert": "Spannung: fester Wert (V)",
+              "abtau_abziehen": "Wärme: Wärmeentzug beim Abtauen gegenrechnen (ehrlicher COP/JAZ) – beim Abtauen holt sich die WP Wärme aus dem Heizwasser, die sie danach wieder nachheizen muss. Der Wärmezähler der WP (und die meisten Wärmemengenzähler) zählen nur vorwärts. Mit Haken wird dieser Entzug (Durchfluss × Spreizung, wenn negativ) von der Wärme für COP und JAZ abgezogen und auf „Takte & Energie“ angezeigt"
             }
           }
         }

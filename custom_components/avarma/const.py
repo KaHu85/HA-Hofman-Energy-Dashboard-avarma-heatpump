@@ -118,6 +118,7 @@ CONF_STROM_AMPERE = "strom_ampere"      # Strom in A (optional, ersetzt „Kompr
 CONF_WAERME_QUELLE = "waerme_quelle"
 CONF_WAERME_ZAEHLER = "waerme_zaehler"  # Wärmemengenzähler in kWh/Wh/MWh
 CONF_WAERME_LEISTUNG = "waerme_leistung"  # Wärmeleistung in W/kW (optional, sonst Durchfluss × Spreizung)
+CONF_ABTAU = "abtau_abziehen"            # Wärmeentzug beim Abtauen von der Wärme für COP/JAZ abziehen
 CONF_VERGLEICH = "wp_vergleich"         # in den Graphen zusätzlich die Werte der WP zeigen
 # Spannung für U × I: intern von der WP (4381), eigener Sensor oder fester Wert
 SPANNUNG_WP, SPANNUNG_SENSOR, SPANNUNG_FEST = "wp", "sensor", "fest"

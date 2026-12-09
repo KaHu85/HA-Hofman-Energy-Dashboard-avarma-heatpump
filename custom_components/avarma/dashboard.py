@@ -49,6 +49,24 @@ def _aussen(node, eigen: bool):
     return {k: _aussen(v, eigen) for k, v in node.items()}
 
 
+def _abtau(node, an: bool):
+    """Karten mit `avarma_wenn: abtau` nur mit Option „Wärmeentzug beim Abtauen gegenrechnen“; `avarma_abtau_ersatz`
+    ersetzt eine Karte dann (geteilte COP-Kachel netto | brutto), `avarma_name_abtau` benennt sie um.
+    Die Markierungen selbst kommen nie ins Dashboard."""
+    if isinstance(node, list):
+        return [x for x in (_abtau(n, an) for n in node) if x is not None]
+    if not isinstance(node, dict):
+        return node
+    if node.get("avarma_wenn") == "abtau" and not an:
+        return None
+    if an and isinstance(node.get("avarma_abtau_ersatz"), dict):  # z. B. geteilte COP-Kachel netto | brutto
+        return dict(node["avarma_abtau_ersatz"])
+    out = {k: _abtau(v, an) for k, v in node.items() if k not in ("avarma_wenn", "avarma_name_abtau", "avarma_abtau_ersatz")}
+    if an and node.get("avarma_name_abtau"):
+        out["name"] = node["avarma_name_abtau"]
+    return out
+
+
 def _wetter(node, ent: str | None):
     """Platzhalter durch die gewählte Wetter-Entität ersetzen; ohne Wetter-Entität die Karte weglassen."""
     if isinstance(node, list):
@@ -168,7 +186,7 @@ def kurznamen(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
 
 def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str] | None = None,
                    wetter: str | None = None, namen: dict[str, str] | None = None, mess: dict | None = None,
-                   aussen_eigen: bool = True) -> str:
+                   aussen_eigen: bool = True, abtau: bool = False) -> str:
     """Mitgeliefertes Dashboard ohne abgewählte Seiten nach .storage schreiben (blockierend, im Executor aufrufen).
 
     Abgewählt ist nur, was es beim Speichern der Optionen schon gab (`known`); neue Seiten erscheinen zunächst.
@@ -182,6 +200,7 @@ def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str
     weg = set() if pages is None else (set(known or PAGES_V1) & set(PAGES)) - set(pages)
     views = _wetter([v for v in cfg.get("views", []) if v.get("path") not in weg], wetter)
     views = _aussen(views, aussen_eigen)
+    views = _abtau(views, abtau)
     if mess:
         views = _mess(views, mess)
     cfg["views"] = _namen(views, namen or {})

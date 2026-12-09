@@ -26,7 +26,7 @@ from .const import (
     CONF_GRID_SENSOR,
     CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_NOTIFY, CONF_PROTOCOL, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_TECH_CODE, CONF_TECH_SWITCH,
     DEFAULT_PORT, DEFAULT_SCAN, DEFAULT_SLAVE, DOMAIN,
-    CONF_STROM_AMPERE, CONF_STROM_LEISTUNG, CONF_STROM_QUELLE, CONF_STROM_ZAEHLER, CONF_VERGLEICH,
+    CONF_STROM_AMPERE, CONF_STROM_LEISTUNG, CONF_STROM_QUELLE, CONF_STROM_ZAEHLER, CONF_VERGLEICH, CONF_ABTAU,
     CONF_WAERME_LEISTUNG, CONF_WAERME_QUELLE, CONF_WAERME_ZAEHLER, QUELLE_EXT, QUELLE_WP,
     CONF_SPANNUNG_QUELLE, CONF_SPANNUNG_SENSOR, CONF_SPANNUNG_WERT, SPANNUNG_FEST, SPANNUNG_SENSOR, SPANNUNG_STANDARD,
     SPANNUNG_WP,
@@ -154,7 +154,7 @@ class AvarmaOptionsFlow(OptionsFlow):
                 selector.EntitySelector(selector.EntitySelectorConfig(domain="weather")),
             vol.Required(SEC_ZAEHLER): section(_zaehler_schema(o), {"collapsed": not (
                 o.get(CONF_STROM_QUELLE) == QUELLE_EXT or o.get(CONF_WAERME_QUELLE) == QUELLE_EXT
-        or o.get(CONF_SPANNUNG_QUELLE, SPANNUNG_WP) != SPANNUNG_WP or errors)}),
+        or o.get(CONF_SPANNUNG_QUELLE, SPANNUNG_WP) != SPANNUNG_WP or o.get(CONF_ABTAU) or errors)}),
         })
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
 
@@ -187,6 +187,7 @@ def _zaehler_schema(o: dict) -> vol.Schema:
         vol.Required(CONF_SPANNUNG_WERT, default=o.get(CONF_SPANNUNG_WERT, SPANNUNG_STANDARD)): selector.NumberSelector(
             selector.NumberSelectorConfig(min=100, max=450, step=1, unit_of_measurement="V", mode=selector.NumberSelectorMode.BOX)),
         vol.Required(CONF_VERGLEICH, default=o.get(CONF_VERGLEICH, False)): bool,
+        vol.Required(CONF_ABTAU, default=o.get(CONF_ABTAU, False)): bool,
     })
 
 

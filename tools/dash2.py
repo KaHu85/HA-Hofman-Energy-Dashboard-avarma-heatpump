@@ -71,8 +71,23 @@ bedienung = {"type": "entities", "title": "Bedienung", "show_header_toggle": Fal
     {"entity": E("uhr"), "name": "Uhr WP"},
     {"entity": E("uhr_stellen"), "name": "Uhr jetzt stellen"}]}
 status = {"type": "entities", "title": "Status", "entities": [E(k) for k in ["ein","modus_text","betrieb_text","kompressor_laeuft","freq_soll","stoerung","fehler_text","stat_4","stat_8","stat_9","oelrueck","modbus_online","otc","ueberhitzung","unterkuehlung","temphub","raum_soll","netzspannung","dc_spannung","betriebsstd","starts_wp","abtau_anz","r290_konz","r290_alarm","raum_t2"]]}
+def nur_abtau(c, name=None):
+    """Karte nur mit Option „Wärmeentzug beim Abtauen gegenrechnen“ (die Integration filtert beim Erzeugen);
+    mit name: mit Option wird die Kachel durch die geteilte COP-Kachel (netto | brutto) mit diesem Namen ersetzt."""
+    c = dict(c)
+    if name:  # mit Option: geteilte Kachel „netto | brutto“ an derselben Stelle
+        go = dict(c.get("grid_options") or {"columns": 4}); go["rows"] = 2
+        c["avarma_abtau_ersatz"] = {"type": "custom:avarma-cop-card", "entity": c["entity"], "name": name, "grid_options": go}
+    else: c["avarma_wenn"] = "abtau"
+    return c
+import re as _re
+ENERGIE_KACHEL = _re.compile(r"^sensor\.wp_(warme|strom|erneuerbar|abtau_warme)_")  # kWh-Zähler: eigene Kachel (ab 1.000 kWh in MWh)
 def tile(k, name, icon=None):
-    t = {"type": "tile", "entity": k if "." in k else E(k), "name": name, "vertical": True, "grid_options": {"columns": 4}}
+    ent = k if "." in k else E(k)
+    if ENERGIE_KACHEL.match(ent) and "leistung" not in ent:
+        t = {"type": "custom:avarma-kachel", "entity": ent, "name": name, "grid_options": {"columns": 4, "rows": 2}}
+    else:
+        t = {"type": "tile", "entity": ent, "name": name, "vertical": True, "grid_options": {"columns": 4}}
     if icon: t["icon"] = icon
     return t
 takt_tiles = [tile("sensor.wp_kompressor_starts_heute","Starts heute","mdi:counter"), tile("avg_laufzeit","Ø pro Start"),
@@ -127,7 +142,7 @@ v_status = {"title": "Arbeitsstatus", "path": "arbeitsstatus", "icon": "mdi:heat
          "segments": [{"from": 10, "color": "#3fa9f5"}, {"from": 35, "color": "#43a047"}, {"from": 50, "color": "#ff9800"}]},
         {"type": "gauge", "entity": E("otc"), "name": "OTC (Heizkurve)", "min": 10, "max": 60, "grid_options": {"columns": 6}},
         tile("aussen", "Außen"), tile("sensor.wp_kompressor_starts_heute", "Starts heute", "mdi:counter"), tile("spreizung", "Spreizung VL–RL", "mdi:arrow-expand-vertical"),
-        tile("cop_heute", "COP heute"), tile("modus_text", "Modus"), tile("kompressor_laeuft", "Kompressor"),
+        nur_abtau(tile("cop_heute", "COP heute"), "COP heute"), tile("modus_text", "Modus"), tile("kompressor_laeuft", "Kompressor"),
         tile("waerme_heute", "Wärme heute", "mdi:fire"), tile("strom_heute", "Strom heute", "mdi:flash"),
         tile("erneuerbar_heute", "Erneuerbar heute", "mdi:leaf"),
         tile("leistung_el", "Leistung elektrisch", "mdi:flash"), tile("waermeleistung", "Leistung thermisch", "mdi:fire"),
@@ -139,24 +154,29 @@ starts_bar = {"type": "statistics-graph", "title": "Kompressor-Starts pro Tag (3
               "stat_types": ["change"], "period": "day", "days_to_show": 30, "chart_type": "bar"}
 abtau_bar = {"type": "statistics-graph", "title": "Abtauungen pro Tag (30 Tage)", "entities": [E("abtau_anz")],
              "stat_types": ["change"], "period": "day", "days_to_show": 30, "chart_type": "bar"}
+abtau_w_bar = {"type": "statistics-graph", "title": "Wärmeentzug durch Abtauen pro Tag (30 Tage)", "entities": [E("abtau_waerme_heute")],
+               "stat_types": ["change"], "period": "day", "days_to_show": 30, "chart_type": "bar"}
 starts_week = {"type": "statistics-graph", "title": "Kompressor-Starts pro Woche", "entities": [E("starts_wp")],
                "stat_types": ["change"], "period": "week", "days_to_show": 180, "chart_type": "bar"}
 log_k = {"type": "logbook", "title": "Aufzeichnung Start/Stopp (48 h)", "hours_to_show": 48, "target": {"entity_id": [E("kompressor_laeuft"), E("stat_4"), E("switch_ein")]}}
 def q(k, name, icon=None):  # Viertel-Kachel (4 pro Reihe)
-    t = tile(k, name, icon); t["grid_options"] = {"columns": 3}; return t
+    t = tile(k, name, icon); t["grid_options"] = {"columns": 3, **({"rows": 2} if t["type"] != "tile" else {})}; return t
 def sub(text): return {"type": "heading", "heading": text, "heading_style": "subtitle"}
-def w(t, cols): t = dict(t); t["grid_options"] = {"columns": cols}; return t
+def w(t, cols): t = dict(t); t["grid_options"] = {"columns": cols, **({"rows": 2} if t["type"] != "tile" else {})}; return t
 # Jetzt: gleiche Reihenfolge wie darunter (Wärme, Strom … COP), COP rechtsbündig unter den anderen COP-Kacheln
 en_tiles = [sub("Jetzt"), w(q("waermeleistung","Wärmeleistung","mdi:fire"), 5), w(q("leistung_el","Stromaufnahme","mdi:flash"), 4),
             q("cop_aktuell","COP jetzt"),
             sub("Heute"), q("waerme_heute","Wärme","mdi:fire"), q("strom_heute","Strom","mdi:flash"),
-            q("erneuerbar_heute","Erneuerbar","mdi:leaf"), q("cop_heute","COP"),
+            q("erneuerbar_heute","Erneuerbar","mdi:leaf"), nur_abtau(q("cop_heute","COP"), "COP"),
             sub("Woche"), q("sensor.wp_warme_woche","Wärme","mdi:fire"), q("sensor.wp_strom_woche","Strom","mdi:flash"),
-            q("um_ren_week","Erneuerbar","mdi:leaf"), q("cop_woche","COP"),
+            q("um_ren_week","Erneuerbar","mdi:leaf"), nur_abtau(q("cop_woche","COP"), "COP"),
             sub("Monat"), q("waerme_monat_disp","Wärme","mdi:fire"), q("strom_monat_disp","Strom","mdi:flash"),
-            q("ren_monat_disp","Erneuerbar","mdi:leaf"), q("cop_monat","COP"),
+            q("ren_monat_disp","Erneuerbar","mdi:leaf"), nur_abtau(q("cop_monat","COP"), "COP"),
             sub("Jahr"), q("waerme_jahr_wp","Wärme","mdi:fire"), q("strom_jahr_wp","Strom","mdi:flash"),
-            q("ren_jahr_wp","Erneuerbar","mdi:leaf"), q("jaz","JAZ")]
+            q("ren_jahr_wp","Erneuerbar","mdi:leaf"), nur_abtau(q("jaz","JAZ"), "JAZ"),
+            nur_abtau(sub("Wärmeentzug durch Abtauen (in COP/JAZ abgezogen)")),
+            nur_abtau(q("abtau_waerme_heute","Heute","mdi:snowflake-melt")), nur_abtau(q("abtau_waerme_woche","Woche","mdi:snowflake-melt")),
+            nur_abtau(q("abtau_waerme_monat","Monat","mdi:snowflake-melt")), nur_abtau(q("abtau_waerme_jahr","Jahr","mdi:snowflake-melt"))]
 en_bar = {"type": "statistics-graph", "title": "Energie pro Tag (Display-Zähler)", "entities": [E("waerme_heute"), E("strom_heute")],
           "stat_types": ["change"], "period": "day", "days_to_show": 30, "chart_type": "bar"}
 en_hours = {"type": "markdown", "title": "Heute je Stunde (wie Display)", "content":
@@ -164,7 +184,7 @@ en_hours = {"type": "markdown", "title": "Heute je Stunde (wie Display)", "conte
   "| Std | erzeugt | verbraucht |\n|---|---:|---:|\n{% for i in range(24) %}{% set a = (p[i]|float(0))/10 %}{% set b = (v[i]|float(0))/10 %}"
   "{% if a > 0 or b > 0 %}| {{ '%02d' % i }} | {{ a }} kWh | {{ b }} kWh |\n{% endif %}{% endfor %}"}
 v_takte = {"title": "Takte & Energie", "path": "takte", "icon": "mdi:counter", "type": "sections", "max_columns": 3, "sections": [
-    {"type": "grid", "cards": [H2("Kompressor-Starts")] + takt_tiles + [full(starts_bar), full(abtau_bar), full(starts_week)]},
+    {"type": "grid", "cards": [H2("Kompressor-Starts")] + takt_tiles + [full(starts_bar), full(abtau_bar), nur_abtau(full(abtau_w_bar)), full(starts_week)]},
     {"type": "grid", "cards": [H2("Energie (Zähler der Wärmepumpe)")] + en_tiles + [full(en_bar)]},
     {"type": "grid", "cards": [H2("Verlauf heute"), full(log_k), full(en_hours)]}]}
 
@@ -375,27 +395,6 @@ v_param = {"title": "Parameter", "path": "parameter", "icon": "mdi:tune", "type"
 def _amp(v, rules):
     # rules: Liste (grenze_bis, ampel, text) aufsteigend; letzte Regel ohne Grenze
     return rules
-KK_MD = (
- "{% set run = is_state('" + E("kompressor_laeuft") + "','on') %}"
- "{% set ts = states('" + E("sauggas") + "')|float(0) %}{% set ty = states('" + E("ty") + "')|float(0) %}"
- "{% set tl = states('" + E("verdampfer_temp") + "')|float(0) %}{% set th = states('" + E("kondensator_temp") + "')|float(0) %}"
- "{% set sh_s = states('" + E("ueberhitzung_soll") + "')|float(2) %}{% set sh_p = state_attr('" + E("ueberhitzung_soll") + "', 'parameter') or 'P92–P94' %}"
- "{% set ta = states('" + E("aussen") + "')|float(0) %}{% set vl = states('" + E("vorlauf") + "')|float(0) %}{% set rl = states('" + E("ruecklauf") + "')|float(0) %}"
- "{% macro amp(v, g1, y1, y2, r2) %}{% if v < g1 %}🔴{% elif v < y1 %}🟡{% elif v <= y2 %}🟢{% elif v <= r2 %}🟡{% else %}🔴{% endif %}{% endmacro %}"
- "## Kältekreis-Ampel\n"
- "{% if not run %}> ℹ️ **Der Kompressor steht.** Die Kennwerte sind nur im Betrieb aussagekräftig – im Stillstand gleichen sich die Drücke an. Die Tabelle zeigt deshalb nur Werte, wenn der Kompressor läuft.\n\n{% endif %}"
- "| Kennwert | Formel | aktuell | Richtwert | |\n|---|---|---:|---|:-:|\n"
- "{% if run %}"
- "| **Überhitzung** | Ts − TL | {{ (ts-tl)|round(1) }} K | Soll {{ sh_s|round(1) }} K ({{ sh_p }}), −1 … +3 K | {{ amp(ts-tl-sh_s, -2, -1, 3, 6) }} |\n"
- "| **Unterkühlung** | TH − Ty | {{ (th-ty)|round(1) }} K | 1 … 8 K | {{ amp(th-ty, 0, 1, 8, 12) }} |\n"
- "| **Temperaturhub** | TH − TL | {{ (th-tl)|round(1) }} K | ≤ 40 K | {{ amp(th-tl, -99, -99, 40, 50) }} |\n"
- "| **Abstand Luft → Verdampfung** | Außen − TL | {{ (ta-tl)|round(1) }} K | 3 … 10 K | {{ amp(ta-tl, 1, 3, 10, 14) }} |\n"
- "| **Abstand Kondensation → Vorlauf** | TH − TOut | {{ (th-vl)|round(1) }} K | 1 … 6 K | {{ amp(th-vl, -1, 1, 6, 10) }} |\n"
- "| **Spreizung Heizwasser** | TOut − TIn | {{ (vl-rl)|round(1) }} K | 3 … 7 K | {{ amp(vl-rl, 1, 3, 7, 10) }} |\n"
- "{% else %}| alle Kennwerte | – | – | – | ⚪ |\n{% endif %}"
- "\n🟢 im Richtwert · 🟡 auffällig, beobachten · 🔴 deutlich daneben\n\n"
- "_Richtwerte sind allgemeine Erfahrungswerte für Luft/Wasser-Wärmepumpen mit R290, keine Herstellerangaben. Kurz nach dem Start, beim Abtauen und während der Ölrückführung sind Ausreißer normal – entscheidend ist der stabile Betrieb über einige Minuten._"
-)
 KK_TXT = """## So hängt alles zusammen
 
 Der Kältekreis „pumpt“ Wärme von der Außenluft ins Heizwasser – auf zwei Temperaturniveaus:
@@ -416,9 +415,13 @@ Heizwasser ◀──(Plattenwärmetauscher)──  TH  Kondensationstemperatur (
 
 **Unterkühlung (TH − Ty).** Um so viel ist das flüssige Kältemittel nach dem Wärmetauscher kälter als der Kondensationspunkt.
 - **sehr klein (< 1 K):** eher zu wenig Kältemittel – zusammen mit hoher Überhitzung ein typisches Zeichen für einen Kältemittelverlust.
-- **sehr groß (> 10 K):** eher zu viel Kältemittel oder Probleme im Wärmetauscher.
+- **sehr groß (> 10 K):** eher zu viel Kältemittel oder Probleme im Wärmetauscher. Zwischen 1 und 10 K ist normal.
 
-**Temperaturhub (TH − TL).** So viel „Höhe“ muss der Verdichter überwinden. **Je kleiner, desto effizienter** (höherer COP). Ein niedriger Vorlauf (Fußbodenheizung, flache Heizkurve) hält den Hub klein.
+**Heißgas-Überhitzung (Td − TH).** Um so viel ist das Heißgas nach dem Verdichter wärmer als der Kondensationspunkt. Mit R290 typisch etwa 6–30 K.
+- **sehr klein (< 6 K):** der Verdichter saugt fast nasses Gas an – zusammen mit hoher Unterkühlung ein Zeichen für **zu viel** Kältemittel.
+- **sehr groß (> 35 K):** zu wenig Kältemittel oder EEV zu weit zu.
+
+**Temperaturhub (TH − TL).** So viel „Höhe“ muss der Verdichter überwinden. **Je kleiner, desto effizienter** (höherer COP). Er hängt vor allem davon ab, wie weit Vorlauf und Außenluft auseinander liegen – bewertet wird deshalb, ob er höchstens 15 K über TOut − Außen liegt (die beiden Abstände Luft → Verdampfung und Kondensation → Vorlauf zusammen). Ein niedriger Vorlauf (Fußbodenheizung, flache Heizkurve) hält den Hub klein.
 
 **Abstand Außen → TL.** Wird der Abstand immer größer (> 12 K), ist der Verdampfer vereist oder der Lüfter fördert zu wenig Luft → Abtauung fällig.
 
@@ -430,22 +433,144 @@ Heizwasser ◀──(Plattenwärmetauscher)──  TH  Kondensationstemperatur (
 | Beobachtung | mögliche Ursache |
 |---|---|
 | Überhitzung hoch **und** Unterkühlung niedrig | Kältemittelmangel / Leck → Fachbetrieb |
+| Unterkühlung hoch, Heißgas-Überhitzung niedrig, Überhitzung unter Soll | eher **zu viel** Kältemittel (Überfüllung) |
 | Überhitzung sehr niedrig, Td niedrig | EEV zu weit offen, Gefahr Nasslaufen |
 | Außen − TL wächst stetig | Verdampfer vereist, Lüfter |
 | TH − TOut groß, Spreizung groß | zu wenig Wasserdurchfluss |
 | Hub sehr groß | Vorlauf zu hoch → Heizkurve senken spart Strom |
 
+### Namen
+Die Kürzel stammen vom **Display der Wärmepumpe** und aus dem Modbus-Protokoll von Hofman (Ts, Td, Tc, Ty, TH, TL, Ps, Pd, TIn, TOut) – so kannst du die Werte direkt mit dem Display vergleichen. In HA heißen die Sensoren beschreibend, deshalb steht unser Name jeweils in Klammern:
+
+| Display | bei uns | | Display | bei uns |
+|---|---|---|---|---|
+| Ps | Niederdruck | | Pd | Hochdruck |
+| Ts | Sauggas | | Td | Heißgas |
+| TL | Verdampfungstemperatur | | TH | Kondensationstemperatur |
+| Tc | Verdampfer (Lamelle) | | Ty | Kältemittel flüssig |
+| TIn | Rücklauf | | TOut | Vorlauf |
+
+### Kältemittel-Füllmenge (Vermutung)
+Die EEV regelt die Überhitzung auf ihren Sollwert – die Überhitzung allein verrät die Füllmenge deshalb kaum. Aussagekräftiger ist das **Zusammenspiel**:
+
+| zu viel Kältemittel | zu wenig Kältemittel |
+|---|---|
+| Unterkühlung hoch (> 10 K) – Flüssigkeit staut sich im Wärmetauscher | Unterkühlung sehr klein (< 2 K) |
+| Heißgas-Überhitzung klein (< 6 K) | Heißgas-Überhitzung groß (> 35 K) |
+| Überhitzung bleibt unter Soll | Überhitzung deutlich über Soll |
+| Kondensation weit über Vorlauf (> 6 K) bei normaler Spreizung | EEV meist fast ganz offen (> 420 von 480 Schritten) |
+| EEV meist am Anschlag zu (Mindestöffnung **P64**, z. B. 90), Überhitzung trotzdem nicht über Soll – das Ventil kann nicht weiter drosseln | |
+
+**Das Ventil selbst** wird mit beobachtet: Steht es eine Stunde lang praktisch still (Spanne ≤ 3 Schritte), obwohl die Überhitzung deutlich vom Soll abweicht, regelt es vermutlich nicht. Ist die Regelart **P32** nicht 3 (Sauggas-Überhitzung), sagen die Überhitzungs-Kriterien wenig – beides steht dann als Hinweis in der Karte. Kurz am Anschlag zu sein ist normal (z. B. bei wenig Last), erst „meist“ (über die Hälfte der Zeit) zählt.
+
+Bewertet wird der **Median der letzten 2 Stunden stabilen Betriebs** (Kompressor ≥ 15 min an, nicht abtauen). Ab 2 Anzeichen in eine Richtung steht „Tendenz“, ab 3 „Verdacht“. Den Verlauf siehst du ganz unten.
+
 > ⚠️ Diese Ampel ist eine Orientierungshilfe, keine Diagnose. Arbeiten am Kältekreis (R290!) nur durch einen zertifizierten Fachbetrieb.
 """
+KK_AMPEL = {"type": "custom:avarma-ampel-card", "title": "Kältekreis-Ampel", "running": E("kompressor_laeuft"), "zeit": E("kk_richtbereich"), "grid_options": FULL,
+    "note": "Richtwerte sind Erfahrungswerte für Luft/Wasser-Wärmepumpen mit R290, keine Herstellerangaben. Kurz nach dem Start, beim Abtauen "
+            "und während der Ölrückführung sind Ausreißer normal – entscheidend ist der stabile Betrieb über einige Minuten. "
+            "Der Balken zeigt, wo der Wert im Richtbereich liegt. Darunter: wie lange der Wert heute im ruhigen Betrieb "
+            "(Kompressor ≥ 15 min an, 10 min nach Abtauen) im Bereich lag – bewertet am gleitenden 5-Minuten-Mittel, normales Pendeln des Ventils zählt nicht –, "
+            "wie oft er hinausging (ab 1 min) und wie lange höchstens. Der Temperaturhub hängt vom Vorlauf ab: gut, solange er höchstens 15 K über TOut − Außen liegt.",
+    "rows": [
+        {"key": "ueberhitzung", "wort_unter": "unter Soll", "wort_ueber": "über Soll", "name": "Überhitzung", "formel": "Ts (Sauggas) − TL (Verdampfung)", "a": E("sauggas"), "b": E("verdampfer_temp"), "unit": "K",
+         "soll": {"entity": E("ueberhitzung_soll"), "lo": -1, "hi": 3, "r_lo": -2, "r_hi": 6}},
+        {"key": "unterkuehlung", "name": "Unterkühlung", "formel": "TH (Kondensation) − Ty (Kältemittel flüssig)", "a": E("kondensator_temp"), "b": E("ty"), "unit": "K",
+         "zone": [0, 1, 10, 13], "text": "1 … 10 K"},
+        {"key": "heissgas", "name": "Heißgas-Überhitzung", "formel": "Td (Heißgas) − TH (Kondensation)", "a": E("heissgas"), "b": E("kondensator_temp"), "unit": "K",
+         "zone": [4, 6, 35, 45], "text": "6 … 35 K"},
+        {"key": "eev", "wort_unter": "am Anschlag", "wort_ueber": "fast ganz offen", "name": "Expansionsventil", "formel": "EEV-Schritte · Anschlag zu = P64", "a": E("eev"), "unit": "Schritte", "dec": 0,
+         "zone": [-1e9, {"entity": E("p064"), "add": 3}, 420, 1e9], "skala": [0, 480], "text": "über P64, unter 420"},
+        {"key": "temphub", "name": "Temperaturhub", "formel": "TH (Kondensation) − TL (Verdampfung)", "a": E("kondensator_temp"), "b": E("verdampfer_temp"), "unit": "K",
+         "zone": [-1e9, -1e9, {"entity": E("vorlauf"), "minus": E("aussen"), "add": 15}, {"entity": E("vorlauf"), "minus": E("aussen"), "add": 20}],
+         "skala": [10, 75], "text": "≤ (TOut − Außen) + 15 K"},
+        {"key": "luft_verdampfung", "name": "Luft → Verdampfung", "formel": "Außen − TL (Verdampfung)", "a": E("aussen"), "b": E("verdampfer_temp"), "unit": "K",
+         "zone": [1, 3, 10, 14], "text": "3 … 10 K"},
+        {"key": "kondensation_vorlauf", "name": "Kondensation → Vorlauf", "formel": "TH (Kondensation) − TOut (Vorlauf)", "a": E("kondensator_temp"), "b": E("vorlauf"), "unit": "K",
+         "zone": [-1, 0, 6, 10], "text": "0 … 6 K"},
+        {"key": "spreizung", "name": "Spreizung Heizwasser", "formel": "TOut (Vorlauf) − TIn (Rücklauf)", "a": E("vorlauf"), "b": E("ruecklauf"), "unit": "K",
+         "zone": [1, 3, 7, 10], "text": "3 … 7 K"},
+    ]}
+FU = E("kaeltemittel_fuellung")
 kk_hist = {"type": "history-graph", "title": "Kennwerte 24 h (nur bei laufendem Kompressor)", "hours_to_show": 24,
            "entities": [E("ueberhitzung"), E("unterkuehlung"), E("temphub")]}
 kk_temps = {"type": "history-graph", "title": "TH / TL / Außen / Vorlauf 24 h", "hours_to_show": 24,
             "entities": [E("kondensator_temp"), E("verdampfer_temp"), E("aussen"), E("vorlauf")]}
 kk_tiles = [tile("kondensator_temp","TH Kondensation","mdi:thermometer-high"), tile("verdampfer_temp","TL Verdampfung","mdi:thermometer-low"),
-            tile("ueberhitzung","Überhitzung"), tile("unterkuehlung","Unterkühlung"), tile("temphub","Temperaturhub"), tile("kompressor_laeuft","Kompressor")]
+            tile("kompressor_laeuft","Kompressor"), tile("ueberhitzung","Überhitzung"), tile("unterkuehlung","Unterkühlung"),
+            tile("heissgas_ueberhitzung","Heißgas-Überh."), tile("eev","EEV", "mdi:valve"), tile("temphub","Temperaturhub"),
+            tile("kaeltemittel_fuellung","Füllmenge", "mdi:gauge")]
+def _kl(k, name): return {"entity": E(k), "name": name}
+KB = E("kk_richtbereich")
+KK_TAGE = {"type": "markdown", "title": "Zeit im Richtbereich je Tag (ruhiger Betrieb)", "grid_options": FULL, "content":
+    "{% set a = states['" + KB + "'].attributes if states['" + KB + "'] is defined else {} %}"
+    "{% set ks = [('ueberhitzung','Überhitzung'),('unterkuehlung','Unterkühlung'),('heissgas','Heißgas'),('eev','EEV'),"
+    "('temphub','Hub'),('luft_verdampfung','Luft→TL'),('kondensation_vorlauf','TH→TOut'),('spreizung','Spreizung')] %}"
+    "{% macro tabelle(tage) %}"
+    "| Tag | {% for k, n in ks %}{{ n }} | {% endfor %}\n|:--|{% for k in ks %}--:|{% endfor %}\n"
+    "{% for t in tage %}| {{ 'heute' if t.tag == 'heute' else t.tag[8:10] ~ '.' ~ t.tag[5:7] ~ '.' }} | "
+    "{% for k, n in ks %}{% set w = t.werte.get(k) %}"
+    "{% if w and w.im_prozent is not none %}{{ '🟢' if w.im_prozent >= 90 else ('🟡' if w.im_prozent >= 70 else '🔴') }} {{ w.im_prozent }} %{% else %}–{% endif %} | "
+    "{% endfor %}\n{% endfor %}{% endmacro %}"
+    "{% set verlauf = a.verlauf or [] %}"
+    "{{ tabelle([{'tag': 'heute', 'werte': a.heute or {}}] + verlauf[:13]) }}"
+    "{% if verlauf | length > 13 %}\n<details><summary><b>Ältere Tage ({{ verlauf | length - 13 }} weitere, bis 30 Tage zurück)</b></summary>\n\n"
+    "{{ tabelle(verlauf[13:]) }}\n</details>\n{% endif %}"
+    "\n🟢 ≥ 90 % · 🟡 ≥ 70 % · 🔴 darunter — Anteil der Zeit im Richtbereich der Ampel.\n\n"
+    "<details><summary><b>So liest du die Tabelle</b></summary>\n\n"
+    "Jede Zeile ist ein Tag, jede Spalte ein Kennwert der Ampel. Die Zahl sagt, wie viel Prozent der Zeit der Wert an diesem Tag im **Richtbereich** lag.\n\n"
+    "**Gezählt** wird nur im ruhigen Betrieb: Kompressor seit mindestens 15 Minuten an, seit 10 Minuten nicht abgetaut, keine Ölrückführung. "
+    "Bewertet wird das **gleitende 5-Minuten-Mittel** – das normale Pendeln des Ventils um sein Soll zählt so nicht als Abweichung.\n\n"
+    "**Worauf achten:** Einzelne gelbe Tage sind normal (z. B. an sehr milden oder sehr kalten Tagen). Auffällig ist, wenn ein Kennwert **über mehrere Tage** gelb oder rot bleibt "
+    "oder **langsam schlechter** wird – das passiert z. B. bei einem schleichenden Kältemittelverlust oder einem verschmutzten Filter.\n"
+    "</details>\n"
+    "<details><summary><b>Was die Spalten bedeuten</b></summary>\n\n"
+    "| Spalte | Richtbereich | daneben heißt meist |\n|:--|:--|:--|\n"
+    "| **Überhitzung** | Soll −1 … +3 K | darunter: Ventil zu weit offen / zu viel Kältemittel · darüber: zu wenig Kältemittel, oft auch bei sehr wenig Leistung |\n"
+    "| **Unterkühlung** | 1 … 10 K | darüber: eher zu viel Kältemittel · darunter: eher zu wenig |\n"
+    "| **Heißgas** (Td − TH) | 6 … 35 K | darunter: Gas kommt fast nass zum Verdichter · darüber: Verdichter läuft heiß |\n"
+    "| **EEV** | über P64, unter 420 Schritten | am Anschlag zu bzw. fast ganz offen – das Ventil hat keinen Spielraum mehr |\n"
+    "| **Hub** (TH − TL) | bis (TOut − Außen) + 15 K | darüber: Wärme kommt schlecht von der Luft ins Kältemittel oder vom Kältemittel ins Wasser |\n"
+    "| **Luft → TL** | 3 … 10 K | darüber: Verdampfer vereist oder Lüfter fördert zu wenig |\n"
+    "| **TH → TOut** | 0 … 6 K | darüber: zu wenig Durchfluss oder verschmutzter Plattenwärmetauscher |\n"
+    "| **Spreizung** | 3 … 7 K | darüber: zu wenig Durchfluss (Filter, Ventile, Luft) |\n\n"
+    "Die Details (Minuten darunter/darüber, wie oft, längste Abweichung) stehen in den Attributen von „Überhitzung im Richtbereich heute“. "
+    "Die Richtbereiche sind Erfahrungswerte für R290-Wärmepumpen, keine Herstellerangaben.\n"
+    "</details>"}
+kk_genau = [
+    KK_TAGE,
+    {"type": "history-graph", "title": "Überhitzung und Unterkühlung – genaue Aufzeichnung 48 h (jeder Messwert, nur bei laufendem Kompressor)",
+     "hours_to_show": 48, "grid_options": FULL,
+     "entities": [_kl("ueberhitzung", "Überhitzung Ist (Ts − TL)"), _kl("ueberhitzung_soll", "Überhitzung Soll (P92–P96)"),
+                  _kl("unterkuehlung", "Unterkühlung (TH − Ty)"), _kl("heissgas_ueberhitzung", "Heißgas-Überhitzung (Td − TH)")]},
+    {"type": "statistics-graph", "title": "Überhitzung – Tageswerte 30 Tage (min / Mittel / max)", "entities": [_kl("ueberhitzung", "Überhitzung (Ts − TL)")],
+     "stat_types": ["min", "mean", "max"], "period": "day", "days_to_show": 30, "chart_type": "line", "grid_options": {"columns": 18}},
+    {"type": "statistics-graph", "title": "Unterkühlung – Tageswerte 30 Tage (min / Mittel / max)", "entities": [_kl("unterkuehlung", "Unterkühlung (TH − Ty)")],
+     "stat_types": ["min", "mean", "max"], "period": "day", "days_to_show": 30, "chart_type": "line", "grid_options": {"columns": 18}},
+    {"type": "statistics-graph", "title": "Überhitzung und Unterkühlung 7 Tage (Stundenmittel)",
+     "entities": [_kl("ueberhitzung", "Überhitzung"), _kl("unterkuehlung", "Unterkühlung"), _kl("heissgas_ueberhitzung", "Heißgas-Überhitzung")],
+     "stat_types": ["mean"], "period": "hour", "days_to_show": 7, "chart_type": "line", "grid_options": FULL},
+    {"type": "history-graph", "title": "Füllmengen-Vermutung 30 Tage", "hours_to_show": 720, "grid_options": FULL,
+     "entities": [_kl("kaeltemittel_fuellung", "Füllmenge (Vermutung)")]},
+]
+def _details(txt):
+    """Erklärtext in aufklappbare Abschnitte (je ###-Überschrift) teilen."""
+    teile = txt.split("\n### ")
+    kopf = teile[0].replace("## So hängt alles zusammen\n", "")
+    out = "## Erklärung\n<details><summary>So hängt alles zusammen</summary>\n\n" + kopf + "\n</details>\n"
+    for t in teile[1:]:
+        titel, _, rest = t.partition("\n")
+        out += f"<details><summary>{titel}</summary>\n\n{rest}\n</details>\n"
+    return out
+kk_hist["grid_options"] = {"columns": 18}; kk_temps["grid_options"] = {"columns": 18}  # Abschnitt über 3 Spalten = 36 Rasterspalten
 v_kk = {"title": "Kältekreis", "path": "kaeltekreis", "icon": "mdi:snowflake-thermometer", "type": "sections", "max_columns": 3, "sections": [
-    {"type": "grid", "cards": [H2("Live-Werte")] + kk_tiles + [full({"type": "markdown", "content": KK_MD}), full(kk_hist), full(kk_temps)]},
-    {"type": "grid", "column_span": 2, "cards": [full({"type": "markdown", "content": KK_TXT})]}]}
+    {"type": "grid", "column_span": 3, "cards": [full({"type": "markdown", "content": _details(KK_TXT)})]},
+    {"type": "grid", "column_span": 3, "cards": [H2("Live-Werte")] + kk_tiles},  # 9 Kacheln à 4 von 36 Spalten = eine Reihe
+    {"type": "grid", "column_span": 3, "cards": [{"type": "custom:avarma-reihe", "breiten": "5fr 6fr", "grid_options": FULL,
+        "cards": [{"type": "custom:avarma-fuell-card", "entity": FU}, {k: v for k, v in KK_AMPEL.items() if k != "grid_options"}]}]},
+    {"type": "grid", "column_span": 3, "cards": [H2("Verlauf 24 h"), kk_hist, kk_temps]},
+    {"type": "grid", "column_span": 3, "cards": [H2("Genaue Aufzeichnung Überhitzung / Unterkühlung")] + kk_genau}]}
 diag = {"type": "entities", "title": "Rohwerte / noch nicht zugeordnet", "entities": [E(k) for k in
         ["status_roh","ausgaenge","eingaenge","modus_roh","ein_aus","modus_wahl","fehler0","fehler1","fehler2","fehler3","fehler_drv0","fehler_drv1","fehler_drv2","freqlimit","abtau_gesperrt","abtau_erzw","evi_ein","evi_aus","evi_diff","evi_eev","diff_hk","luefter2","t6","verdampfer_temp","kondensator_temp","soll_ww_calc","otc","pumpe_pwm","pumpe_c2","phasenstrom","sw_pcb","sw_hmi","r290_grenze","uhr_datum","uhr_zeit"] + [f"hist{i}" for i in range(8)] + ["out_%d" % b for b in (0,1,3,4,5,6,7,8,9)] + ["stat_%d" % b for b in (3,4,8,9,10,11)]]}
 schreib = {"type": "markdown", "title": "Schreibvorgänge in die Wärmepumpe", "content":
@@ -693,6 +818,12 @@ else:
     txt = yaml.dump(cfg, Dumper=D, allow_unicode=True, sort_keys=False, width=4000)
     open(os.path.join(HERE, "..", "custom_components", "avarma", "dashboard.yaml"), "w").write(
         "# Wird von tools/dash2.py erzeugt und von der Integration als Dashboard /waermepumpe bereitgestellt.\n" + txt)
+    def ohne_abtau(n):  # wie dashboard._abtau(…, False) der Integration
+        if isinstance(n, list): return [x for x in (ohne_abtau(v) for v in n) if x is not None]
+        if not isinstance(n, dict): return n
+        if n.get("avarma_wenn") == "abtau": return None
+        return {k: ohne_abtau(v) for k, v in n.items() if k not in ("avarma_wenn", "avarma_name_abtau", "avarma_abtau_ersatz")}
+    cfg = ohne_abtau(cfg)
     out = os.path.join(HERE, "..", "homeassistant", "dashboards", "waermepumpe.yaml")
     open(out, "w").write("# Dashboard „Wärmepumpe“ – in HA: Einstellungen → Dashboards → Neu → (leer) → ⋮ → Raw-Konfigurationseditor → Inhalt ersetzen\n"
                          + yaml.dump(cfg, Dumper=D, allow_unicode=True, sort_keys=False, width=4000))

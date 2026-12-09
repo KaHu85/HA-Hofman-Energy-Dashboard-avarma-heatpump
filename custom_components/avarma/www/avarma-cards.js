@@ -714,3 +714,472 @@ if (!customElements.get("avarma-param-card")) {
   window.customCards = window.customCards || [];
   window.customCards.push({ type: "avarma-param-card", name: "Avarma Parameter", description: "Parameter mit Werkseinstellung daneben" });
 }
+
+// ---------------------------------------------------------------- Kältekreis-Ampel
+// rows: [{name, formel, a, b?, unit, dec?, zone:[rot<, gelb<, grün bis, gelb bis], soll?: {entity, lo, hi, r_lo, r_hi},
+//         skala?: [min, max], text?: "Richtwert"}]; Zahlen in zone dürfen {entity, add} sein (z. B. EEV-Mindestöffnung P64).
+class AvarmaAmpelCard extends HTMLElement {
+  _root() {  // eigener Schattenbaum: Stile bleiben in der Karte (sonst greifen z. B. .row-Regeln der Nachbarkarte)
+    return this.shadowRoot || this.attachShadow({ mode: "open" });
+  }
+
+  setConfig(config) {
+    this._c = { title: "Kältekreis-Ampel", rows: [], ...config };
+    this._key = null;
+  }
+
+  set hass(hass) {
+    const c = this._c;
+    const num = (e) => { const s = hass.states[e]; const v = parseFloat(s && s.state); return isNaN(v) ? null : v; };
+    const z = (x) => {  // Grenze fest oder aus Entitäten: {entity, minus?, add?}
+      if (!x || typeof x !== "object") return x;
+      const e = num(x.entity), m = x.minus ? num(x.minus) : 0;
+      return e === null || m === null ? null : e - m + (x.add || 0);
+    };
+    const run = !c.running || (hass.states[c.running] && hass.states[c.running].state === "on");
+    const zs = c.zeit && hass.states[c.zeit], heute = (zs && zs.attributes && zs.attributes.heute) || null;
+    const zl = !run && zs && zs.attributes && zs.attributes.zuletzt;  // Stillstand: letzte Werte aus ruhigem Betrieb
+    const alt = zl && zl.werte ? zl : null;
+    const rows = c.rows.map((r) => {
+      const a = num(r.a), b = r.b ? num(r.b) : 0;
+      let v = a === null || b === null ? null : a - b;
+      if (alt && r.key) v = alt.werte[r.key] ?? null;
+      // fehlt ein Grenzwert (Entität nicht verfügbar), gilt die Seite als offen statt alles rot zu färben
+      let zone = (r.zone || []).map(z).map((x, i) => (x === null ? (i < 2 ? -1e9 : 1e9) : x)), soll = null, param = null, text = r.text || "";
+      if (r.soll) {
+        soll = alt && alt.soll != null ? alt.soll : num(r.soll.entity);
+        const st = hass.states[r.soll.entity];
+        param = alt && alt.parameter ? alt.parameter : st && st.attributes && st.attributes.parameter;
+        if (soll !== null) zone = [soll + r.soll.r_lo, soll + r.soll.lo, soll + r.soll.hi, soll + r.soll.r_hi];
+        text = soll === null ? "Soll unbekannt" : `Soll ${this._f(soll, 1)} K${param ? ` (${param})` : ""}`;
+        r = { ...r, sub: `${this._f(r.soll.lo, 0, true)} … ${this._f(r.soll.hi, 0, true)} K um das Soll` };
+      }
+      return { ...r, v, zone, text, zt: heute && r.key ? heute[r.key] || null : undefined };
+    });
+    const key = JSON.stringify([run, alt && alt.zeit, rows.map((r) => [r.v, r.zone, r.text, r.zt])]);
+    if (key === this._key) return;
+    this._key = key;
+    this._render(run, rows, alt);
+  }
+
+  _f(v, dec, sign) {
+    const s = v.toLocaleString("de-AT", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    return sign && v > 0 ? "+" + s : s.replace("-", "−");
+  }
+
+  _zeit(r) {
+    const z = r.zt;
+    if (!z || !z.min_gesamt) return "Heute: noch keine Werte aus ruhigem Betrieb";
+    const m = (x) => (x >= 60 ? `${Math.floor(x / 60)} h ${String(x % 60).padStart(2, "0")} min` : `${x} min`);
+    const teil = (k, wort) => (z[`${k}_min`] || z[`${k}_mal`]
+      ? `<span class="${k}">${wort} ${m(z[`${k}_min`])} (${z[`${k}_mal`]}×${z[`${k}_laengste_min`] ? `, längstens ${m(z[`${k}_laengste_min`])}` : ""})</span>`
+      : "");
+    const unten = r.wort_unter || "darunter", oben = r.wort_ueber || "darüber";
+    const t = [teil("unter", unten), teil("ueber", oben)].filter(Boolean).join(" · ");
+    return `Heute <b>${z.im_prozent} %</b> im Bereich (von ${m(z.min_gesamt)})${t ? " · " + t : " · nie daneben"}`;
+  }
+
+  _farbe(v, [g1, y1, y2, r2]) {
+    if (v === null) return "grau";
+    if (v < g1) return "rot";
+    if (v < y1) return "gelb";
+    if (v <= y2) return "gruen";
+    if (v <= r2) return "gelb";
+    return "rot";
+  }
+
+  _skala(r) {
+    if (r.skala) return r.skala;
+    const p = r.zone.filter((x) => x !== null && Math.abs(x) < 1e6);
+    let lo = Math.min(...p), hi = Math.max(...p);
+    const pad = Math.max((hi - lo) * 0.3, 1);
+    return [lo - pad, hi + pad];
+  }
+
+  _bar(r, farbe) {
+    const [lo, hi] = this._skala(r), w = (x) => Math.min(100, Math.max(0, ((x - lo) / (hi - lo)) * 100));
+    const [g1, y1, y2, r2] = r.zone.map((x) => (x === null ? NaN : x));
+    const segs = [[lo, g1, "rot"], [g1, y1, "gelb"], [y1, y2, "gruen"], [y2, r2, "gelb"], [r2, hi, "rot"]]
+      .filter(([a, b]) => !isNaN(a) && !isNaN(b) && b > a)
+      .map(([a, b, k]) => `<i class="z ${k}" style="left:${w(a)}%;width:${w(b) - w(a)}%"></i>`).join("");
+    const m = r.v === null ? "" : `<b class="mk ${farbe}" style="left:${w(r.v)}%"></b>`;
+    return `<div class="bar">${segs}${m}</div>`;
+  }
+
+  _render(run, rows, alt) {
+    const zeigen = run || !!alt;
+    const body = rows.map((r) => {
+      const farbe = zeigen ? this._farbe(r.v, r.zone) : "grau";
+      const ist = !zeigen || r.v === null ? "–" : `${this._f(r.v, r.dec === undefined ? 1 : r.dec)}<small>${r.unit ? " " + r.unit : ""}</small>`;
+      return `<div class="row">
+        <div class="kw"><div class="n">${r.name}</div><div class="fo">${r.formel || ""}</div></div>
+        <div class="ist">${ist}</div>
+        <div class="dot ${farbe}"></div>
+        <div class="rw"><div>${r.text}</div>${r.sub ? `<div class="fo">${r.sub}</div>` : ""}</div>
+        <div class="bw">${zeigen ? this._bar(r, farbe) : ""}</div>
+        ${r.zt === undefined ? "" : `<div class="zt">${this._zeit(r)}</div>`}
+      </div>`;
+    }).join("");
+    const info = run ? "" : alt
+      ? `<div class="info"><ha-icon icon="mdi:pause-circle-outline"></ha-icon>Der Kompressor steht – angezeigt werden die letzten Werte aus ruhigem Betrieb (${alt.zeit}).</div>`
+      : `<div class="info"><ha-icon icon="mdi:information-outline"></ha-icon>Der Kompressor steht – die Kennwerte sind nur im Betrieb aussagekräftig.</div>`;
+    this._root().innerHTML = `<ha-card header="${this._c.title}"><div class="wrap${!run && alt ? " alt" : ""}">${info}
+      <div class="head"><span>Kennwert <small>(Display-Name, unserer in Klammern)</small></span><span class="r">aktuell</span><span></span><span>Richtwert</span></div>
+      ${body}
+      <div class="leg"><span><i class="dot gruen"></i>im Richtwert</span><span><i class="dot gelb"></i>auffällig, beobachten</span><span><i class="dot rot"></i>deutlich daneben</span></div>
+      <div class="note">${this._c.note || ""}</div>
+      <details class="erk"><summary>So liest du die Ampel</summary><div class="in">
+        <p><b>Kennwert:</b> fett der Name, klein darunter die Formel – mit den Kürzeln vom Display der WP und unseren Namen in Klammern.</p>
+        <p><b>Aktuell</b> ist der Wert jetzt, der <b>Punkt</b> zeigt, ob er im Richtbereich liegt (grün), knapp daneben (gelb) oder deutlich daneben (rot). Der <b>Balken</b> darunter zeigt den ganzen Bereich: grün = Richtbereich, gelb/rot = außerhalb; der Strich ist der aktuelle Wert.</p>
+        <p><b>„Heute … im Bereich“</b> sagt, wie lange der Wert heute im ruhigen Betrieb im Richtbereich lag, wie oft er hinausging (erst ab 1 Minute) und wie lange höchstens. Gezählt wird am gleitenden 5-Minuten-Mittel – das normale Pendeln des Ventils um sein Soll ist so kein Ausreißer.</p>
+        <p><b>Steht der Kompressor</b>, gleichen sich die Drücke an; dann zeigt die Ampel die letzten Werte aus ruhigem Betrieb mit Uhrzeit.</p>
+        <p>Ein einzelner gelber oder roter Punkt ist kein Grund zur Sorge – erst wenn ein Wert über <b>Tage</b> oft daneben liegt (siehe Tabelle „Zeit im Richtbereich je Tag“), lohnt ein genauerer Blick.</p>
+      </div></details></div>
+      <style>
+        ha-card{height:100%;box-sizing:border-box}
+        .wrap{padding:0 16px 16px}
+        .head,.row{display:grid;grid-template-columns:minmax(0,1fr) 118px 28px minmax(120px,190px);column-gap:14px;align-items:center}
+        .head{font-size:13px;color:var(--secondary-text-color);padding:0 4px 6px;border-bottom:1px solid var(--divider-color)}
+        .head small{font-size:12px}.head .r{text-align:right}
+        .row{padding:10px 4px 8px;border-bottom:1px solid var(--divider-color);row-gap:6px}
+        .n{font-size:16px;font-weight:600;color:var(--primary-text-color)}
+        .fo{font-size:13px;color:var(--secondary-text-color);margin-top:2px}
+        .ist{text-align:right;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+        .ist small{font-size:13px;font-weight:400;color:var(--secondary-text-color)}
+        .rw{font-size:15px;color:var(--primary-text-color)}
+        .dot{width:16px;height:16px;border-radius:50%;justify-self:center;box-shadow:0 0 8px currentColor}
+        .dot.gruen{background:#43c45a;color:rgba(67,196,90,.55)}.dot.gelb{background:#f5c33b;color:rgba(245,195,59,.55)}
+        .dot.rot{background:#ef5350;color:rgba(239,83,80,.55)}.dot.grau{background:#8a96a3;color:transparent}
+        .bw,.zt{grid-column:1 / -1}
+        .zt{font-size:12px;color:var(--secondary-text-color);margin-top:-2px}.zt b{color:var(--primary-text-color)}
+        .zt .unter,.zt .ueber{color:var(--primary-text-color)}
+        .bar{position:relative;height:6px;border-radius:3px;background:rgba(127,127,127,.18);overflow:visible}
+        .z{position:absolute;top:0;height:100%;opacity:.45}.z.gruen{background:#43c45a}.z.gelb{background:#f5c33b}.z.rot{background:#ef5350}
+        .z:first-child{border-radius:3px 0 0 3px}.z:last-of-type{border-radius:0 3px 3px 0}
+        .mk{position:absolute;top:-4px;width:4px;height:14px;margin-left:-2px;border-radius:2px;background:var(--primary-text-color);box-shadow:0 0 0 2px var(--card-background-color,#000)}
+        .leg{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:14px;color:var(--secondary-text-color)}
+        .leg .dot{display:inline-block;width:11px;height:11px;margin-right:6px;vertical-align:-1px;box-shadow:none}
+        .note{margin-top:10px;font-size:13px;font-style:italic;color:var(--secondary-text-color)}
+        .alt .row .ist,.alt .row .dot{opacity:.7}
+        details.erk{margin-top:12px;border:1px solid var(--divider-color);border-radius:12px;padding:0 12px}
+        details.erk summary{cursor:pointer;padding:10px 0;font-size:14px;font-weight:600;color:var(--primary-text-color);list-style:none;display:flex;align-items:center;gap:8px}
+        details.erk summary::-webkit-details-marker{display:none}
+        details.erk summary::before{content:"▸";transition:transform .15s;display:inline-block}
+        details.erk[open] summary::before{transform:rotate(90deg)}
+        details.erk .in{font-size:13px;line-height:1.5;color:var(--secondary-text-color);padding-bottom:10px}
+        details.erk .in b{color:var(--primary-text-color)}details.erk .in p{margin:0 0 8px}details.erk .in ul{margin:0 0 8px;padding-left:18px}
+        .info{display:flex;gap:8px;align-items:center;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:rgba(127,127,127,.12);font-size:14px}
+        @media (max-width:600px){.head,.row{grid-template-columns:minmax(0,1fr) 100px 22px}.head span:last-child{display:none}
+          .rw{grid-column:1 / -1;font-size:13px;color:var(--secondary-text-color)}.rw .fo{display:inline;margin-left:6px}.ist{font-size:17px}}
+      </style></ha-card>`;
+  }
+
+  getCardSize() {
+    return 10;
+  }
+
+  getGridOptions() {
+    return { columns: "full" };
+  }
+}
+
+if (!customElements.get("avarma-ampel-card")) {
+  customElements.define("avarma-ampel-card", AvarmaAmpelCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-ampel-card", name: "Avarma Kältekreis-Ampel", description: "Kennwerte des Kältekreises mit Richtwert und Ampel" });
+}
+
+// ---------------------------------------------------------------- COP-Kachel netto | brutto
+// Sieht aus wie eine senkrechte Kachel; die Wertzeile ist geteilt: links netto (Abtauen abgezogen), rechts brutto.
+// Ohne Attribut `ohne_abtau_abzug` (Option aus) zeigt sie nur den Wert wie eine normale Kachel.
+class AvarmaCopCard extends HTMLElement {
+  _root() {  // eigener Schattenbaum: Stile bleiben in der Karte (sonst greifen z. B. .row-Regeln der Nachbarkarte)
+    return this.shadowRoot || this.attachShadow({ mode: "open" });
+  }
+
+  setConfig(config) {
+    if (!config.entity) throw new Error("entity fehlt");
+    this._c = { name: "COP", icon: "mdi:approximately-equal", ...config };
+    this._key = null;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const s = hass.states[this._c.entity];
+    const num = (v) => { const x = parseFloat(v); return isNaN(x) ? null : x; };
+    const netto = s ? num(s.state) : null, brutto = s && s.attributes ? num(s.attributes.ohne_abtau_abzug) : null;
+    const key = JSON.stringify([netto, brutto, s && s.state]);
+    if (key === this._key) return;
+    this._key = key;
+    const f = (v) => (v === null ? "–" : v.toLocaleString("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    const wert = brutto === null
+      ? `<div class="w">${s && netto === null ? s.state : f(netto)}</div>`
+      : `<div class="w geteilt"><span title="netto: Wärmeentzug beim Abtauen abgezogen"><b>${f(netto)}</b><small>netto</small></span><i></i>` +
+        `<span title="brutto: wie Zähler/Display, ohne Abzug"><b>${f(brutto)}</b><small>brutto</small></span></div>`;
+    this._root().innerHTML = `<ha-card><div class="k">
+        <ha-icon icon="${this._c.icon}"></ha-icon><div class="n">${this._c.name}</div>${wert}</div>
+      <style>
+        ha-card{height:100%;cursor:pointer}
+        .k{height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px 8px;text-align:center}
+        ha-icon{--mdc-icon-size:24px;color:var(--tile-color,var(--state-icon-color));margin-bottom:4px}
+        ha-card{overflow:hidden}
+        .n{font-size:var(--ha-font-size-m,14px);font-weight:var(--ha-font-weight-medium,500);color:var(--primary-text-color);
+           white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;line-height:1.4}
+        .w{font-size:var(--ha-font-size-s,12px);color:var(--secondary-text-color);line-height:1.5;white-space:nowrap;max-width:100%}
+        .geteilt{display:grid;grid-template-columns:1fr 1px 1fr;align-items:center;column-gap:8px;width:100%;margin-top:2px}
+        .geteilt span{display:flex;flex-direction:column;align-items:center;min-width:0;line-height:1.2}
+        .geteilt b{font-weight:600;color:var(--primary-text-color);font-size:var(--ha-font-size-m,14px)}
+        .geteilt small{font-size:11px;color:var(--secondary-text-color)}
+        .geteilt i{width:1px;height:26px;background:var(--divider-color,rgba(127,127,127,.4))}
+      </style></ha-card>`;
+    this._root().querySelector("ha-card").onclick = () =>
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: this._c.entity } }));
+  }
+
+  getCardSize() {
+    return 2;
+  }
+
+  getGridOptions() {
+    return { columns: 3, rows: 2 };
+  }
+}
+
+if (!customElements.get("avarma-cop-card")) {
+  customElements.define("avarma-cop-card", AvarmaCopCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-cop-card", name: "Avarma COP netto | brutto", description: "COP/JAZ mit und ohne Abzug des Abtauens" });
+}
+
+// ---------------------------------------------------------------- Energie-Kachel mit automatischer Einheit
+// Sieht aus wie eine senkrechte Kachel. kWh-Werte ab 1.000 als MWh, damit sie in schmale Kacheln passen;
+// Nachkommastellen nach Größe (unter 100: 2, unter 1.000: 1; MWh: 2, ab 10 MWh: 1).
+function avEnergie(v, unit) {
+  const fmt = (x, d) => x.toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
+  let kwh = unit === "Wh" ? v / 1000 : unit === "MWh" ? v * 1000 : v;
+  // ab 999,95 würde „1.000,0 kWh“ gerundet – dann schon MWh
+  if (Math.abs(kwh) >= 999.95) { const m = kwh / 1000; return `${fmt(m, Math.abs(m) >= 10 ? 1 : 2)} MWh`; }
+  return `${fmt(kwh, Math.abs(kwh) >= 100 ? 1 : 2)} kWh`;
+}
+
+class AvarmaKachel extends HTMLElement {
+  _root() {  // eigener Schattenbaum: Stile bleiben in der Karte (sonst greifen z. B. .row-Regeln der Nachbarkarte)
+    return this.shadowRoot || this.attachShadow({ mode: "open" });
+  }
+
+  setConfig(config) {
+    if (!config.entity) throw new Error("entity fehlt");
+    this._c = { ...config };
+    this._key = null;
+  }
+
+  set hass(hass) {
+    const s = hass.states[this._c.entity];
+    const a = (s && s.attributes) || {};
+    const v = s ? parseFloat(s.state) : NaN;
+    const unit = a.unit_of_measurement;
+    let txt;
+    if (!s) txt = "nicht verfügbar";
+    else if (isNaN(v)) txt = hass.formatEntityState ? hass.formatEntityState(s) : s.state;
+    else if (["kWh", "Wh", "MWh"].includes(unit)) txt = avEnergie(v, unit);
+    else txt = hass.formatEntityState ? hass.formatEntityState(s) : `${s.state} ${unit || ""}`;
+    const name = this._c.name || a.friendly_name || this._c.entity;
+    const icon = this._c.icon || a.icon || "mdi:lightning-bolt";
+    const key = JSON.stringify([txt, name, icon]);
+    if (key === this._key) return;
+    this._key = key;
+    this._root().innerHTML = `<ha-card><div class="k"><ha-icon icon="${icon}"></ha-icon><div class="n">${name}</div><div class="w">${txt}</div></div>
+      <style>
+        ha-card{height:100%;cursor:pointer;overflow:hidden}
+        .k{height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:10px 8px;text-align:center}
+        ha-icon{--mdc-icon-size:24px;color:var(--tile-color,var(--state-icon-color));margin-bottom:8px}
+        .n,.w{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+        .n{font-size:var(--ha-font-size-m,14px);font-weight:var(--ha-font-weight-medium,500);color:var(--primary-text-color);line-height:1.4}
+        .w{font-size:var(--ha-font-size-s,12px);color:var(--secondary-text-color);line-height:1.5}
+      </style></ha-card>`;
+    this._root().querySelector("ha-card").onclick = () =>
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: this._c.entity } }));
+  }
+
+  getCardSize() {
+    return 2;
+  }
+
+  getGridOptions() {
+    return { columns: 4, rows: 2 };
+  }
+}
+
+if (!customElements.get("avarma-kachel")) {
+  customElements.define("avarma-kachel", AvarmaKachel);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-kachel", name: "Avarma Energie-Kachel", description: "Kachel mit automatischer Einheit (kWh/MWh)" });
+}
+
+// ---------------------------------------------------------------- Kältemittel-Füllmenge (Vermutung)
+// Liest den Sensor der Integration (Zustand + Attribute) und zeigt die Kriterien kompakt wie die Ampel.
+class AvarmaFuellCard extends HTMLElement {
+  _root() {  // eigener Schattenbaum: Stile bleiben in der Karte (sonst greifen z. B. .row-Regeln der Nachbarkarte)
+    return this.shadowRoot || this.attachShadow({ mode: "open" });
+  }
+
+  setConfig(config) {
+    this._c = { entity: "sensor.wp_kaltemittel_fullmenge_vermutung", title: "Kältemittel-Füllmenge (Vermutung)", ...config };
+    this._key = null;
+  }
+
+  set hass(hass) {
+    const s = hass.states[this._c.entity];
+    const key = JSON.stringify(s ? [s.state, s.attributes] : null);
+    if (key === this._key) return;
+    this._key = key;
+    this._render(s);
+  }
+
+  _z(v, d = 1) {
+    return typeof v === "number" ? v.toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d }).replace("-", "−") : (v ?? "–");
+  }
+
+  _render(s) {
+    const st = s ? s.state : "nicht verfügbar", a = (s && s.attributes) || {};
+    const farbe = st === "unauffällig" ? "gruen" : st.startsWith("Tendenz") ? "gelb" : st.startsWith("Verdacht") ? "rot" : "grau";
+    let body = "";
+    if (Array.isArray(a.kriterien)) {
+      const zeile = (k) => {
+        const i = k.kennwert.indexOf(" (");
+        const n = i > 0 ? k.kennwert.slice(0, i) : k.kennwert, sub = i > 0 ? k.kennwert.slice(i + 2).replace(")", "") : "";
+        const pz = (k.einheit || "").startsWith("%");
+        const w = `${this._z(k.wert, pz || (k.einheit || "") === "" ? 0 : 1)}${pz ? " %" : k.einheit ? " " + k.einheit : ""}`;
+        return `<div class="row${k.erfuellt ? " an" : ""}">
+          <div class="kw"><div class="n">${n}</div>${sub ? `<div class="fo">${sub.replace(/</g, "&lt;")}</div>` : ""}</div>
+          <div class="v">${w}</div><span class="dot ${k.erfuellt ? "gelb" : "gruen"}" title="${k.erfuellt ? "Zeichen trifft zu" : "unauffällig"}"></span>
+          <div class="g">${k.grenze.replace(/</g, "&lt;").replace(/ /g, "&nbsp;")}</div></div>`;
+      };
+      const grp = (r, icon) => {
+        const ks = a.kriterien.filter((k) => k.richtung === r), n = ks.filter((k) => k.erfuellt).length;
+        return `<div class="tab"><div class="gh"><span class="chip ${n >= 3 ? "rot" : n === 2 ? "gelb" : "gruen"}"><ha-icon icon="${icon}"></ha-icon>Zeichen für ${r} Kältemittel</span>
+            <span class="cnt">${n} von ${ks.length}</span></div>
+          <div class="kopf"><span>Kennwert</span><span class="r">Wert</span><span></span><span>auffällig ab</span></div>${ks.map(zeile).join("")}</div>`;
+      };
+      body = `<div class="sub">Median aus ${a.proben} min stabilem Betrieb (${a.seit} – ${a.letzte_probe}) · Kompressor ≥ 15 min an, 10 min kein Abtauen</div>
+        ${grp("zu viel", "mdi:arrow-up-bold-circle-outline")}${grp("zu wenig", "mdi:arrow-down-bold-circle-outline")}
+        <div class="anz">Ab 2 Zeichen in eine Richtung „Tendenz“, ab 3 „Verdacht“.</div>
+        <details class="erk"><summary>So entsteht die Vermutung</summary><div class="in">
+          <p>Die Menge Kältemittel lässt sich ohne Waage nicht messen. Sie zeigt sich aber im <b>Zusammenspiel</b> mehrerer Werte – einzeln sagt keiner viel, weil das Expansionsventil (EEV) die Überhitzung laufend nachregelt.</p>
+          <p><b>Zu viel Kältemittel</b> staut sich als Flüssigkeit im Wärmetauscher: Die <b>Unterkühlung</b> steigt, das Gas kommt fast „nass“ zum Verdichter (<b>Heißgas-Überhitzung</b> klein, <b>Überhitzung</b> unter Soll), die Kondensation liegt weit über dem Vorlauf und das Ventil drosselt bis zum <b>Anschlag</b> (P64), ohne die Überhitzung halten zu können.</p>
+          <p><b>Zu wenig Kältemittel</b> (z. B. Leck): kaum Flüssigkeit im Wärmetauscher (<b>Unterkühlung</b> sehr klein), das Gas wird stark überhitzt (<b>Überhitzung</b> über Soll, <b>Heißgas-Überhitzung</b> groß) und das Ventil öffnet fast ganz, um noch genug Kältemittel durchzulassen.</p>
+          <p>Bewertet wird der <b>Median der letzten 2 Stunden ruhigen Betriebs</b> (Kompressor ≥ 15 min an, 10 min nach dem Abtauen). Kurze Ausreißer beim Anlauf oder Abtauen zählen so nicht.</p>
+          <p><b>Was tun?</b> „Tendenz“: ein paar Tage beobachten, ob es bleibt. „Verdacht“ über mehrere Tage: Werte notieren (Screenshot dieser Karte und der Ampel) und mit dem Fachbetrieb sprechen. Am Kältekreis (R290, brennbar!) nur zertifizierte Fachbetriebe arbeiten lassen.</p>
+        </div></details>
+        ${(a.zustaende || []).map((z) => `<div class="hinweis">⚠️ ${z}</div>`).join("")}`;
+    } else {
+      body = `<div class="sub">${a.hinweis || ""} (${a.proben || 0} von ${a.proben_noetig || 30} Proben)</div>`;
+    }
+    this._root().innerHTML = `<ha-card header="${this._c.title}"><div class="wrap">
+      <div class="st"><span class="dot ${farbe}"></span>${st}</div>${body}
+      <div class="note">Nur eine Vermutung aus Temperaturen und Ventilstellung – kein Ersatz für Manometer und Waage beim Fachbetrieb. Arbeiten am Kältekreis (R290!) nur durch zertifizierte Fachbetriebe.</div></div>
+      <style>
+        ha-card{height:100%;box-sizing:border-box}
+        .wrap{padding:0 16px 16px}
+        .st{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:600;margin-bottom:6px}
+        .dot{width:16px;height:16px;border-radius:50%;flex:none;box-shadow:0 0 8px currentColor}
+        .dot.gruen{background:#43c45a;color:rgba(67,196,90,.55)}.dot.gelb{background:#f5c33b;color:rgba(245,195,59,.55)}
+        .dot.rot{background:#ef5350;color:rgba(239,83,80,.55)}.dot.grau{background:#8a96a3;color:transparent}
+        .sub{font-size:13px;color:var(--secondary-text-color);margin-bottom:10px}
+        .tab{border:1px solid var(--divider-color);border-radius:12px;overflow:hidden;margin-top:10px}
+        .gh{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:rgba(127,127,127,.10)}
+        .chip{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+        .chip ha-icon{--mdc-icon-size:20px}.chip.gruen ha-icon{color:#43c45a}.chip.gelb ha-icon{color:#f5c33b}.chip.rot ha-icon{color:#ef5350}
+        .cnt{font-size:13px;color:var(--secondary-text-color)}
+        .kopf,.row{display:grid;grid-template-columns:minmax(0,1fr) 76px 22px 82px;column-gap:10px;align-items:center;padding:7px 12px}
+        .kopf{font-size:12px;color:var(--secondary-text-color);border-bottom:1px solid var(--divider-color);padding-top:5px;padding-bottom:5px}
+        .kopf .r,.v{text-align:right}
+        .row{border-bottom:1px solid var(--divider-color)}.row:last-child{border-bottom:none}
+        .row:nth-of-type(odd){background:rgba(127,127,127,.05)}
+        .row.an{background:rgba(245,195,59,.14)}
+        .n{font-size:15px;font-weight:500;color:var(--primary-text-color)}
+        .fo{font-size:12px;color:var(--secondary-text-color);margin-top:1px}
+        .v{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+        .row .dot{width:12px;height:12px;justify-self:center}
+        .g{font-size:13px;color:var(--secondary-text-color);white-space:nowrap}
+        .anz{margin-top:10px;font-size:14px}
+        details.erk{margin-top:12px;border:1px solid var(--divider-color);border-radius:12px;padding:0 12px}
+        details.erk summary{cursor:pointer;padding:10px 0;font-size:14px;font-weight:600;color:var(--primary-text-color);list-style:none;display:flex;align-items:center;gap:8px}
+        details.erk summary::-webkit-details-marker{display:none}
+        details.erk summary::before{content:"▸";transition:transform .15s;display:inline-block}
+        details.erk[open] summary::before{transform:rotate(90deg)}
+        details.erk .in{font-size:13px;line-height:1.5;color:var(--secondary-text-color);padding-bottom:10px}
+        details.erk .in b{color:var(--primary-text-color)}details.erk .in p{margin:0 0 8px}details.erk .in ul{margin:0 0 8px;padding-left:18px}
+
+        .hinweis{margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(245,195,59,.12);font-size:13px}
+        .note{margin-top:10px;font-size:12px;font-style:italic;color:var(--secondary-text-color)}
+      </style></ha-card>`;
+  }
+
+  getCardSize() {
+    return 10;
+  }
+
+  getGridOptions() {
+    return { columns: "full" };
+  }
+}
+
+if (!customElements.get("avarma-fuell-card")) {
+  customElements.define("avarma-fuell-card", AvarmaFuellCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-fuell-card", name: "Avarma Kältemittel-Füllmenge", description: "Vermutung zur Füllmenge mit allen Kriterien" });
+}
+
+// ---------------------------------------------------------------- Reihe: Karten nebeneinander, gleiche Höhe
+// cards: Liste von Kartenkonfigurationen, breiten: CSS-Spalten (z. B. "5fr 7fr"); unter 900 px untereinander.
+class AvarmaReihe extends HTMLElement {
+  setConfig(config) {
+    if (!Array.isArray(config.cards)) throw new Error("cards fehlt");
+    this._c = { breiten: config.cards.map(() => "1fr").join(" "), ...config };
+    this._kids = null;
+    this._bau();
+  }
+
+  async _bau() {
+    const helpers = window.loadCardHelpers ? await window.loadCardHelpers() : null;
+    const wrap = document.createElement("div");
+    wrap.className = "reihe";
+    this._kids = this._c.cards.map((cc) => {
+      let el;
+      if (helpers) el = helpers.createCardElement(cc);
+      else { el = document.createElement(cc.type.replace("custom:", "")); el.setConfig(cc); }
+      const z = document.createElement("div");
+      z.className = "zelle";
+      z.appendChild(el);
+      wrap.appendChild(z);
+      return el;
+    });
+    this.innerHTML = `<style>
+      .reihe{display:grid;grid-template-columns:${this._c.breiten};gap:var(--ha-section-grid-row-gap,8px) 12px;align-items:stretch;height:100%}
+      .zelle{min-width:0;display:flex;flex-direction:column}.zelle>*{flex:1 1 auto;display:block}
+      @media (max-width:900px){.reihe{grid-template-columns:1fr}}
+    </style>`;
+    this.appendChild(wrap);
+    if (this._hass) this.hass = this._hass;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    (this._kids || []).forEach((k) => (k.hass = hass));
+  }
+
+  getCardSize() {
+    return 12;
+  }
+
+  getGridOptions() {
+    return { columns: "full" };
+  }
+}
+
+if (!customElements.get("avarma-reihe")) {
+  customElements.define("avarma-reihe", AvarmaReihe);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-reihe", name: "Avarma Reihe", description: "Karten nebeneinander mit gleicher Höhe" });
+}
