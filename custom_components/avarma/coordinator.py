@@ -63,12 +63,43 @@ FUELL_N = 120  # Proben (je 1 min stabiler Betrieb) für die Füllmengen-Vermutu
 FUELL_MIN = 30
 FUELL_MAX_ALTER = 2 * 86400  # s; ältere Proben verfallen
 EEV_FAST_OFFEN = 420  # von 480 Schritten
+EEV_AUF_SCHRITTE = 30   # Ventil „reißt auf“: um so viele Schritte innerhalb von 150 s
+PENDEL_FENSTER_S, PENDEL_MIN_N = 75 * 60, 4  # Ventil pendelt: so oft in diesem Fenster
+SH_OK_UEBER = 1.0  # „zu viel“-Zeichen (Unterkühlung, Heißgas, TH − TOut) nur, wenn die Überhitzung höchstens 1 K über Soll liegt
+DROSSEL_SH = 3.0   # Unterkühlung > 10 K + Überhitzung > Soll + 3 K + Ventil meist auf P64 → „Ventil drosselt“
+EEV_MITTE_UEBER_P64 = 28  # Füllmengen-Grafik: Mitte der Ventil-Skala = P64 + 30 (Grenze „zu viel“ liegt bei P64 + 2)
+SNAP_S = 180  # Abstand der Momentaufnahmen im Füllmengen-Verlauf
+RAUM_STILL_S = 4 * 3600  # Raumfühler gilt als ausgefallen, wenn er so lange nichts gemeldet hat (manche melden nur bei Änderung: 3 h Lücke gesehen)
+RAUM_MELDEN_S = 15 * 60  # erst melden, wenn der Ausfall so lange dauert
+HZ_RUHIG_S, HZ_RUHIG_SPANNE = 600, 4  # Füllmengen-Proben nur, wenn die Frequenz 10 min lang höchstens 4 Hz schwankt
+VOR_ABTAU_S = 30 * 60  # Ventil-Proben so lange vor einem Abtau-Beginn zählen nicht für „EEV am Anschlag/offen“
 
 
 def s16(v: int | None) -> int | None:
     if v is None:
         return None
     return v - 0x10000 if v & 0x8000 else v
+
+
+VL_GRUEN_UNTER = 3.0  # Regelbereich Vorlauf: Soll − 3 K … Soll + 1 K (gemessen an einer 9 kW mit Heizkörpern, Dez. 2026)
+VL_GRUEN_UEBER = 1.0
+
+
+def quellen_teilen(e: float, d_s: float, g: float | None, b: float, pv: float | None) -> tuple[float, float]:
+    """Energie e in kWh über d_s Sekunden (bzw. Leistung in W mit d_s = 3_600_000) der WP auf Netz und Akku aufteilen (Rest = PV).
+
+    g = Netzleistung des Hauses (W, + = Bezug), b = Akku (W, + = Laden), pv = PV-Leistung (W) oder None.
+    Mit PV: anteilig – die WP bekommt Netz, Akku und PV im selben Verhältnis wie das ganze Haus
+    (Hausverbrauch = Netz + PV − Akku-Laden). Ohne PV: Netz zuerst, dann Akku, Rest PV.
+    """
+    imp, dis = max(g or 0.0, 0.0), max(-b, 0.0)
+    if pv is not None and g is not None:
+        haus = g + max(pv, 0.0) - b
+        if haus > 1:
+            fg = min(imp / haus, 1.0)
+            return e * fg, e * min(dis / haus, 1.0 - fg)
+    gk = min(e, imp * d_s / 3_600_000)
+    return gk, min(e - gk, dis * d_s / 3_600_000)
 
 
 class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
@@ -94,13 +125,17 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self.unlock_user_until = 0.0
         self.unlock_tech_until = 0.0
         self._unlock_cb = None
-        self._gbuf: list[tuple[float, bool, float | None, float]] = []  # (dt s, Kompressor an, Netzbezug W, Akku-Entladung W)
+        self._gbuf: list[tuple] = []  # (dt s, Kompressor an, Netz W (+ = Bezug), Akku W (+ = Laden), PV W oder None)
         self._g_ts: float | None = None
         self._ui_ts: float | None = None
         self._th_ts: float | None = None
         self._abw_ts: float | None = None  # letzte Abfrage für den Abtau-Wärmeentzug
+        self._hz_ts: float | None = None  # letzte Abfrage für die Heizstab-Zählung
+        self._hz_abtau_alt = False
         self._kk_run = None  # monotonic: Kompressor läuft seit
         self._kk_stabil = False  # ruhiger Betrieb (siehe _track_fuellung)
+        self._kk_abt_alt = False
+        self._kk_hz: list[tuple[float, int]] = []  # Kompressor-Hz der letzten 10 min (Proben nur bei ruhiger Frequenz)
         self._kb_ts: float | None = None  # letzte Abfrage für die Zeit im Richtbereich
         self._kb_lauf: dict[str, list] = {}  # je Kennwert: [Zustand, Beginn ts] der laufenden Abweichung
         self._kb_mittel: dict[str, list] = {}  # je Kennwert: (ts, Wert) der letzten 5 min
@@ -268,6 +303,17 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         if o.get(q) != _const.QUELLE_EXT or not o.get(e):
             return None
         return {"e": o[e], "p": o.get(p) or None, "i": (o.get(i) or None) if i else None}
+
+    @property
+    def ampere_entity(self) -> str | None:
+        """Entität für „Kompressor Strom“ im Dashboard: die gewählte, bei mehreren (Phasen) der Mittelwert-Sensor."""
+        cfg = self.ext_cfg("strom")
+        i = cfg["i"] if cfg else None
+        if isinstance(i, list):
+            if len(i) > 1:
+                return "sensor.wp_strom_eigener_zahler"
+            i = i[0] if i else None
+        return i
 
     def ext(self, kind: str) -> bool:
         return self.ext_cfg(kind) is not None
@@ -464,6 +510,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self._track_fuellung(ts, mono, running)
         self._track_bereiche(now, ts)
         self._track_abtau_waerme(now, ts)
+        self._track_heizstab(now, ts)
         for kind in ("waerme", "strom", "ren"):
             src = self.energy_today(kind)
             if src is None:
@@ -525,14 +572,25 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         if q == _const.SPANNUNG_FEST:
             return float(o.get(_const.CONF_SPANNUNG_WERT) or _const.SPANNUNG_STANDARD)
         if q == _const.SPANNUNG_SENSOR:
-            st = self.hass.states.get(o.get(_const.CONF_SPANNUNG_SENSOR) or "")
+            v = self.mittelwert(o.get(_const.CONF_SPANNUNG_SENSOR), 50)
+            if v is not None:
+                return v
+        return self.u(4381)
+
+    def mittelwert(self, entity_id: str | list[str] | None, mind: float = 0.0) -> float | None:
+        """Mittelwert einer oder mehrerer Entitäten (z. B. Spannung oder Strom der drei Phasen); Werte ≤ mind
+        (z. B. eine ausgefallene Phase mit 0 V) zählen nicht."""
+        ids = entity_id if isinstance(entity_id, list) else [entity_id] if entity_id else []
+        vals = []
+        for e in ids:
+            st = self.hass.states.get(e)
             try:
                 v = float(st.state)
             except (AttributeError, TypeError, ValueError):
-                v = None
-            if v is not None and v > 50:
-                return v
-        return self.u(4381)
+                continue
+            if v > mind:
+                vals.append(v)
+        return round(sum(vals) / len(vals), 2) if vals else None
 
     @property
     def spannung_faktor(self) -> float:
@@ -558,6 +616,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         td, ts_, ty, tl, th = (self._t10(r) for r in (4359, 4361, 4364, 4385, 4386))
         vl, rl, ta, eev, p64 = self._t10(4366), self._t10(4365), self._t10(4360), self.u(4376), self.u(addr(64))
         soll = self.ueberhitzung_soll()[0]
+        vb = self.vorlauf_bereich()
         d = lambda a, b: None if a is None or b is None else round(a - b, 1)  # noqa: E731
         return {
             "ueberhitzung": (d(d(ts_, tl), soll), -1.0, 3.0),  # Abweichung vom Soll
@@ -569,6 +628,9 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             "luft_verdampfung": (d(ta, tl), 3.0, 10.0),
             "kondensation_vorlauf": (d(th, vl), 0.0, 6.0),
             "spreizung": (d(vl, rl), 3.0, 7.0),
+            # Vorlauf zum wirksamen Soll (Heizkurve/P02): Regelbereich Soll − 3 … + 1 K; Warmwasser zählt nicht
+            "vorlauf": ((vb or {}).get("abweichung") if (vb or {}).get("art") == "heizen" else None,
+                        -VL_GRUEN_UNTER, VL_GRUEN_UEBER),
         }
 
     def _track_bereiche(self, now: datetime, ts: float) -> None:
@@ -687,6 +749,104 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         for p in ("day", "week", "month", "year"):
             abw[p][1] = round(abw[p][1] + kwh, 4)
 
+    # ------------------------------------------------------------ Vorlauf: wirksames Soll und Regelbereich
+    def vorlauf_bereich(self) -> dict[str, Any] | None:
+        """Wirksames Vorlauf-Soll und Farbbereiche für den Tacho.
+
+        Soll: Warmwasser läuft → P04, Kühlen → P03, Heizen mit Heizkurve (P19 = 1) → OTC, sonst P02.
+        Heizen: blau unter Soll − P06 (Einschaltpunkt), gelb bis Soll − 3 K (heizt auf), grün bis Soll + 1 K
+        (Regelbereich), darüber rot. Kühlen spiegelbildlich. Warmwasser: keine Bewertung (Vorlauf lädt den Speicher).
+        """
+        betrieb, modus = self.u(4612), self.u(REG_MODE)
+        hyst = self.u(addr(6))
+        hyst = 5.0 if not hyst else hyst / 10
+        if betrieb == 1:
+            art, soll, quelle = "ww", self.u(addr(4)), "Warmwasser-Soll P04"
+        elif betrieb == 4 or (betrieb not in (1, 2) and modus in (4, 5)):
+            art, soll, quelle = "kuehlen", self.u(addr(3)), "Kühlen-Soll P03"
+        elif self.u(addr(19)) == 1:
+            otc = self.s(4389)
+            art, soll, quelle = "heizen", None if otc is None else otc / 10, "Heizkurve (OTC)"
+        else:
+            art, soll, quelle = "heizen", self.u(addr(2)), "fester Vorlauf-Soll P02"
+        if soll is None:
+            return None
+        soll = float(soll)
+        u, o = VL_GRUEN_UNTER, VL_GRUEN_UEBER
+        if art == "heizen":
+            zonen = [[soll - hyst, "blau"], [soll - u, "gelb"], [soll + o, "gruen"], [None, "rot"]]
+            lo, hi = soll - hyst - 5, soll + 8
+        elif art == "kuehlen":
+            zonen = [[soll - o, "blau"], [soll + u, "gruen"], [soll + hyst, "gelb"], [None, "rot"]]
+            lo, hi = soll - 8, soll + hyst + 5
+        else:
+            zonen, lo, hi = [[None, "neutral"]], soll - 30, soll + 15
+        ist = self.s(4366)
+        ist = None if ist is None or ist == -32768 else ist / 10
+        lage = None
+        if ist is not None and art != "ww":
+            lage = next(f for g, f in zonen if g is None or ist < g)
+        return {"soll": round(soll, 1), "art": art, "quelle": quelle, "hysterese_p06": hyst, "ist": ist,
+                "abweichung": None if ist is None else round(ist - soll, 1), "lage": lage,
+                "zonen": [[None if g is None else round(g, 1), f] for g, f in zonen],
+                "skala": [round(lo), round(hi)], "gruen": [round(soll - (u if art == "heizen" else o), 1),
+                                                           round(soll + (o if art == "heizen" else u), 1)] if art != "ww" else None}
+
+    # ------------------------------------------------------------ Heizstäbe E1/E2
+    def heizstab_an(self, n: int) -> bool | None:
+        """Ausgang Heizstab E1/E2 (Register 4355). E1: Bit 6 (Anforderung beim Heizen/WW) oder Bit 12 – das schaltet
+        die Klemmen E1 (25/26) bei jeder Abtauung, an einer 9 kW nachgemessen (nicht im Modbus-Protokoll)."""
+        v = self.u(_const.REG_OUTPUTS)
+        if v is None:
+            return None
+        return bool(v & (1 << 6 | 1 << 12)) if n == 1 else bool(v & (1 << 7))
+
+    def heizstab_kw(self, n: int) -> float:
+        """Leistung, mit der die WP den Heizstab in ihren Stromzähler einrechnet: P118 (E1) / P119 (E2),
+        nur wenn P116 = 1 (sonst rechnet die WP ihn nicht ein) – 0, solange nichts eingetragen ist."""
+        if self.u(addr(116)) != 1:
+            return 0.0
+        v = self.u(addr(117 + n))
+        return 0.0 if not v else v / 10
+
+    def _track_heizstab(self, now: datetime, ts: float) -> None:
+        """Laufzeit (min) und Energie (kWh = Laufzeit × P118/P119) der Heizstäbe je Tag/Monat/Jahr. Die WP rechnet
+        diese Energie mit P116 = 1 selbst in ihren Stromzähler ein – darum geht sie nicht in den Abgleich U × I."""
+        last, self._hz_ts = self._hz_ts, ts
+        hz = self.acc.setdefault("hz", {"seit": now.strftime("%d.%m.%Y")})
+        for p in ("day", "month", "year"):
+            key = period_key(p, now)
+            if hz.get(p, [None])[0] != key:
+                hz[p] = [key, 0.0, 0.0, 0.0, 0]  # Schlüssel, kWh, min E1, min E2, Starts E1 beim Abtauen
+        v = self.u(_const.REG_OUTPUTS)
+        if v is None:
+            return
+        e1_abtau = bool(v & 1 << 12)
+        if e1_abtau and not self._hz_abtau_alt:
+            for p in ("day", "month", "year"):
+                hz[p][4] += 1
+        self._hz_abtau_alt = e1_abtau
+        if last is None or not 0 < ts - last <= 120:
+            return
+        h = (ts - last) / 3600
+        kwh = 0.0
+        for n, i in ((1, 2), (2, 3)):
+            if self.heizstab_an(n):
+                kwh += self.heizstab_kw(n) * h
+                for p in ("day", "month", "year"):
+                    hz[p][i] = round(hz[p][i] + h * 60, 5)
+        if kwh:
+            for p in ("day", "month", "year"):
+                hz[p][1] = round(hz[p][1] + kwh, 6)
+            self.acc["pf_m"] = round(self.acc.get("pf_m", 0.0) - kwh, 4)  # steckt im WP-Zähler, aber nicht in U × I
+
+    def heizstab_wert(self, p: str, i: int) -> float | None:
+        """Heizstab im laufenden Zeitraum: i = 1 kWh, 2 min E1, 3 min E2, 4 Einschaltungen E1 beim Abtauen."""
+        v = (self.acc.get("hz") or {}).get(p)
+        if not v or v[0] != period_key(p, dt_util.now()):
+            return 0.0 if v else None
+        return round(v[i], 2)
+
     def abtau_kwh(self, p: str) -> float | None:
         """Wärmeentzug beim Abtauen im laufenden Zeitraum (day/week/month/year) in kWh."""
         v = (self.acc.get("abw") or {}).get(p)
@@ -725,8 +885,15 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         """Eine Probe je Minute aus stabilem Betrieb: Kompressor ≥ 15 min an, seit 10 min kein Abtauen, keine
         Ölrückführung, nicht Kühlen. Die letzten FUELL_N Proben (≈ 2 h Laufzeit) bleiben gespeichert."""
         self._kk_stabil = False
+        abt = bool((self.u(_const.REG_STATUS) or 0) & (1 << 4))
+        if abt and not self._kk_abt_alt:  # Abtau-Beginn: Ventil-Proben der 30 min davor zählen nicht (Verdampfer vereist)
+            starts = [t for t in self.acc.get("kk_abtau_starts", []) if t >= ts - FUELL_MAX_ALTER]
+            self.acc["kk_abtau_starts"] = starts + [round(ts)]
+        self._kk_abt_alt = abt
+        self._track_eev_pendel(ts, running and not abt and not ((self.u(_const.REG_OIL) or 0) & 1) and self.u(REG_MODE) not in (4, 5))
         if not running:
             self._kk_run = None
+            self._kk_hz = []
             return
         if self._kk_run is None:
             self._kk_run = mono
@@ -735,6 +902,12 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         if mono - self._kk_run < 900 or (self._kk_stoer and mono - self._kk_stoer < 600):
             return
         self._kk_stabil = True
+        hz = self.u(REG_FREQ)
+        if hz is not None:
+            self._kk_hz.append((mono, hz))
+        self._kk_hz = [h for h in self._kk_hz if h[0] >= mono - HZ_RUHIG_S]
+        if not self._kk_hz or max(h[1] for h in self._kk_hz) - min(h[1] for h in self._kk_hz) > HZ_RUHIG_SPANNE:
+            return  # Frequenz ändert sich gerade: Drücke und Temperaturen laufen nach, keine Füllmengen-Probe
         buf = self.acc.setdefault("kk_buf", [])
         if buf and ts - buf[-1][0] < 60:
             return
@@ -746,8 +919,87 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         buf.append([round(ts), round(th - ty, 1), round(ts_ - tl - soll, 1), round(td - th, 1), eev,
                     round(th - vl, 1), round(vl - rl, 1)])
         del buf[:-FUELL_N]
+        snap = self.acc.setdefault("kk_snap", [])  # Momentaufnahmen für den Verlauf: alle 3 min, 24 h
+        if not snap or ts - snap[-1][0] >= SNAP_S:
+            snap.append(buf[-1] + [1 if self.eev_pendel() else 0])
+            while snap and snap[0][0] < ts - 86400:
+                snap.pop(0)
         while buf and buf[0][0] < ts - FUELL_MAX_ALTER:  # alte Proben (z. B. nach Tagen ohne Lauf) zählen nicht mehr
             buf.pop(0)
+
+    def _track_eev_pendel(self, ts: float, ruhig: bool) -> None:
+        """„Aufreißen“ des Ventils merken: innerhalb von 150 s um ≥ 30 Schritte auf (ohne Abtauen/Ölrückführung)."""
+        if not ruhig:
+            self._eev_q = []
+            return
+        ev = self.u(4376)
+        if ev is None:
+            return
+        q = [p for p in getattr(self, "_eev_q", []) if p[0] >= ts - 150] + [(ts, ev)]
+        self._eev_q = q
+        lo = min(p[1] for p in q)
+        auf = [e for e in self.acc.get("eev_auf", []) if e[0] >= ts - 2 * 3600]
+        if ev - lo >= EEV_AUF_SCHRITTE and (not auf or ts - auf[-1][0] >= 300):
+            auf.append([round(ts), lo, ev])
+        self.acc["eev_auf"] = auf
+
+    def eev_pendel(self) -> dict | None:
+        """Pendelt das Ventil? ≥ 4× Aufreißen in 75 min, Abstand im Median 6–30 min, jeweils von (fast) der Mindestöffnung."""
+        jetzt = time.time()
+        auf = [e for e in self.acc.get("eev_auf", []) if e[0] >= jetzt - PENDEL_FENSTER_S]
+        if len(auf) < PENDEL_MIN_N:
+            return None
+        iv = sorted((b[0] - a[0]) / 60 for a, b in zip(auf, auf[1:]))
+        med = iv[len(iv) // 2]
+        p64 = self.u(addr(64)) or 0
+        unten = sorted(e[1] for e in auf)[len(auf) // 2]
+        if not 6 <= med <= 30 or unten > p64 + 10:
+            return None
+        return {"aufreissen_75min": len(auf), "abstand_min": round(med, 1), "von_schritten": round(unten),
+                "auf_schritte": round(sorted(e[2] for e in auf)[len(auf) // 2])}
+
+    def fuell_grenzen(self) -> dict[str, tuple[float, float]]:
+        """Je Kennwert (Grenze „zu wenig“, Grenze „zu viel“) – dieselben wie in fuellung()."""
+        p64 = self.u(addr(64))
+        return {"sc": (2.0, 10.0), "dsh": (35.0, 6.0), "shd": (4.0, -1.5), "appr": (0.0, 6.0),
+                "eev": (float(EEV_FAST_OFFEN), float((p64 if p64 is not None else 0) + 2))}
+
+    def fuell_verlauf(self) -> dict:
+        """Momentaufnahmen (ruhiger Betrieb, alle 3 min, 24 h) auf eine gemeinsame Skala gebracht: je Kennwert
+        −1 = Grenze „zu wenig“, +1 = Grenze „zu viel“, 0 = Mitte. Dazu die Einordnung jedes Zeitpunkts mit
+        derselben Regel wie die Karte (TH-Zeichen zusammen höchstens 2, „Verdacht“ nur mit unabhängigem Zeichen)."""
+        g = self.fuell_grenzen()
+        if "kk_snap" not in self.acc:  # erster Start: aus den vorhandenen Proben (je Minute) jede dritte übernehmen
+            self.acc["kk_snap"] = [b for b in (self.acc.get("kk_buf") or [])[::3] if b[0] >= time.time() - 86400]
+
+        ev_mitte = g["eev"][1] + EEV_MITTE_UEBER_P64
+
+        def sk(v, k):
+            lo, hi = g[k]
+            if k == "eev":  # Ventil: Mitte = üblicher Arbeitsbereich knapp über P64, nicht die Mitte bis 420 Schritte
+                return round((ev_mitte - v) / (ev_mitte - hi) if v <= ev_mitte else -(v - ev_mitte) / (lo - ev_mitte), 2)
+            s = -1 + 2 * (v - lo) / (hi - lo)
+            return round(max(s, 0.0) if k == "appr" else s, 2)  # TH − TOut zeigt nur Richtung „zu viel“
+        punkte = []
+        for p_ in self.acc.get("kk_snap") or []:
+            t, sc, shd, dsh, eev, appr, spr = p_[:7]
+            pendel = len(p_) > 7 and p_[7]
+            ok = shd <= SH_OK_UEBER
+            am = eev <= g["eev"][1]
+            viel_th = (sc > 10 and ok) + (dsh < 6 and ok) + (appr > 6 and spr <= 7 and ok)
+            viel_fr = (shd < -1.5) + (am and shd < 1)
+            wen_th = (sc < 2) + (dsh > 35)
+            wen_fr = (shd > 4 and not am) + (eev > EEV_FAST_OFFEN)
+            pv, pw = min(viel_th, 2) + viel_fr, min(wen_th, 2) + wen_fr
+            if pv >= 2 and not (sc > 10 and ok) and not pw:
+                pv = 0  # ohne erhöhte Unterkühlung keine Überfüllung (siehe fuellung)
+            st = ("drosselung" if sc > 10 and shd > DROSSEL_SH and am and not (pw >= 3 and wen_fr) else "widerspruechlich" if pv and pw else "verdacht_viel" if pv >= 3 and viel_fr else "verdacht_wenig" if pw >= 3 and wen_fr
+                  else "tendenz_viel" if pv >= 2 else "tendenz_wenig" if pw >= 2 else "norm")
+            if pendel and st != "norm":
+                st = "pendel"
+            punkte.append([t, sk(sc, "sc"), sk(dsh, "dsh"), sk(shd, "shd"), sk(appr, "appr"), sk(eev, "eev"), st,
+                           sc, dsh, shd, appr, eev, spr])
+        return {"grenzen": {k: list(v) for k, v in g.items()}, "eev_mitte": ev_mitte, "punkte": punkte}
 
     def fuellung(self) -> tuple[str, dict]:
         """Vermutung zur Kältemittel-Füllmenge aus den Medianen der letzten Proben (siehe _track_fuellung)."""
@@ -762,24 +1014,41 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             return xs[n // 2] if n % 2 else round((xs[n // 2 - 1] + xs[n // 2]) / 2, 1)
         sc, shd, dsh, eev, appr, spr = (med(i) for i in range(1, 7))
         p64, p32 = self.u(addr(64)), self.u(addr(32))
-        ev = [b[4] for b in buf]
+        ab = self.acc.get("kk_abtau_starts", [])
+        ev = [b[4] for b in buf if not any(s - VOR_ABTAU_S <= b[0] < s for s in ab)] or [b[4] for b in buf]
+        n_ev = len(ev)
         anschlag = p64 if p64 is not None else 0  # P64 unbekannt: Kriterium „am Anschlag“ greift nicht
-        am_min = round(100 * sum(1 for e in ev if e <= anschlag + 2) / n) if p64 is not None else 0
-        offen = round(100 * sum(1 for e in ev if e > EEV_FAST_OFFEN) / n)
+        am_min = round(100 * sum(1 for e in ev if e <= anschlag + 2) / n_ev) if p64 is not None else 0
+        offen = round(100 * sum(1 for e in ev if e > EEV_FAST_OFFEN) / n_ev)
+        # Diagnose-Matrix der Kältetechnik: Überfüllung = Unterkühlung hoch UND Überhitzung niedrig/normal. Ist die
+        # Überhitzung dabei hoch, staut sich das Kältemittel nicht wegen der Menge, sondern weil zu wenig durchs Ventil
+        # kommt (Ventil drosselt, Engstelle) – dann zählen die „zu viel“-Zeichen nicht.
+        sh_ok = shd <= SH_OK_UEBER
         k = [  # (Richtung, Kennwert, Wert, Einheit, Bedingung, erfüllt)
-            ("zu viel", "Unterkühlung (TH − Ty)", sc, "K", "> 10 K", sc > 10),
-            ("zu viel", "Heißgas-Überhitzung (Td − TH)", dsh, "K", "< 6 K", dsh < 6),
+            ("zu viel", "Unterkühlung (TH − Ty)", sc, "K", "> 10 K, zählt nur bei Überhitzung ≤ Soll + 1 K", sc > 10 and sh_ok),
+            ("zu viel", "Heißgas-Überhitzung (Td − TH)", dsh, "K", "< 6 K, zählt nur bei Überhitzung ≤ Soll + 1 K", dsh < 6 and sh_ok),
             ("zu viel", "Überhitzung unter Soll", shd, "K", "< −1,5 K", shd < -1.5),
-            ("zu viel", "Kondensation über Vorlauf (TH − TOut), Spreizung ≤ 7 K", appr, "K", "> 6 K", appr > 6 and spr <= 7),
+            ("zu viel", "Kondensation über Vorlauf (TH − TOut), Spreizung ≤ 7 K", appr, "K", "> 6 K, zählt nur bei Überhitzung ≤ Soll + 1 K",
+             appr > 6 and spr <= 7 and sh_ok),
             ("zu viel", f"EEV am Anschlag zu (Mindestöffnung P64 = {anschlag}), Überhitzung nicht über Soll", am_min, "% der Zeit",
              "> 50 %", am_min > 50 and shd < 1),
             ("zu wenig", "Unterkühlung (TH − Ty)", sc, "K", "< 2 K", sc < 2),
             ("zu wenig", "Heißgas-Überhitzung (Td − TH)", dsh, "K", "> 35 K", dsh > 35),
-            ("zu wenig", "Überhitzung über Soll", shd, "K", "> 4 K", shd > 4),
+            ("zu wenig", "Überhitzung über Soll, Ventil nicht am Anschlag", shd, "K", "> 4 K", shd > 4 and am_min <= 50),
             ("zu wenig", f"EEV fast ganz offen (> {EEV_FAST_OFFEN} von 480 Schritten)", offen, "% der Zeit", "> 50 %", offen > 50),
         ]
-        viel = sum(1 for r, *_, ok in k if ok and r == "zu viel")
-        wenig = sum(1 for r, *_, ok in k if ok and r == "zu wenig")
+        drossel = sc > 10 and shd > DROSSEL_SH and am_min > 50
+        # Unterkühlung, Heißgas-Überhitzung und TH − TOut hängen alle an TH (aus dem Hochdruck Pd gerechnet) – sie sind
+        # nicht unabhängig. Zusammen zählen sie höchstens 2 Punkte; „Verdacht“ braucht zusätzlich ein Zeichen, das
+        # nicht an TH hängt (Überhitzung, Ventil).
+        th_k = {"Unterkühlung (TH − Ty)", "Heißgas-Überhitzung (Td − TH)", "Kondensation über Vorlauf (TH − TOut), Spreizung ≤ 7 K"}
+
+        def punkte(richtung):
+            th = sum(1 for r, name, *_, ok in k if ok and r == richtung and name in th_k)
+            frei = sum(1 for r, name, *_, ok in k if ok and r == richtung and name not in th_k)
+            return min(th, 2) + frei, th, frei
+        viel, viel_th, viel_frei = punkte("zu viel")
+        wenig, wenig_th, wenig_frei = punkte("zu wenig")
         zust = []  # weitere Auffälligkeiten des Ventils, die nicht direkt auf die Füllmenge zeigen
         if p32 is not None and p32 != 3:
             zust.append(f"EEV-Regelart P32 = {p32} (nicht 3 = Sauggas-Überhitzung) – die Überhitzungs-Kriterien sagen dann wenig.")
@@ -791,23 +1060,58 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                         + (f", obwohl die Überhitzung {shd:+.1f} K vom Soll abweicht – regelt die EEV noch?".replace(".", ",", 1) if abs(shd) > 2 else "."))
         elif am_min > 50 and not (am_min > 50 and shd < 1):
             zust.append(f"Das Ventil steht {am_min} % der Zeit auf der Mindestöffnung P64 ({anschlag}), die Überhitzung liegt aber über Soll.")
-        if viel and wenig:
+        pendel = self.eev_pendel()
+        if drossel and not (wenig >= 3 and wenig_frei):
+            st = "Hinweis: Ventil drosselt"
+            de = lambda v: f"{v:+.1f}".replace(".", ",")  # noqa: E731
+            zust.insert(0, f"Unterkühlung hoch ({de(sc)} K) und Überhitzung über Soll ({de(shd)} K), das Ventil steht {am_min} % der "
+                           "Zeit auf der Mindestöffnung: Das Kältemittel staut sich, weil zu wenig durchs Ventil kommt – das spricht "
+                           "für Drosselung (Ventil, Filter, Engstelle), nicht für zu viel Kältemittel.")
+        elif viel and wenig:
             st = "widersprüchlich"
-        elif viel >= 3 or wenig >= 3:
+        elif viel >= 2 and not k[0][5] and not wenig:
+            # ohne erhöhte Unterkühlung keine Überfüllung: Heißgas niedrig + Ventil am Anschlag heißt dann eher, dass das
+            # Ventil bei kleiner Leistung nicht weiter drosseln kann (Mindestöffnung P64)
+            st = "unauffällig"
+            zust.insert(0, "Heißgas-Überhitzung niedrig und/oder Ventil auf der Mindestöffnung, die Unterkühlung ist aber normal – "
+                           "ohne erhöhte Unterkühlung ist das keine Überfüllung, eher die Grenze des Ventils bei kleiner Leistung.")
+        elif (viel >= 3 and viel_frei) or (wenig >= 3 and wenig_frei):
             st = "Verdacht: " + ("zu viel" if viel else "zu wenig") + " Kältemittel"
-        elif viel == 2 or wenig == 2:
+        elif viel >= 2 or wenig >= 2:
             st = "Tendenz: eher " + ("zu viel" if viel else "zu wenig")
         else:
             st = "unauffällig"
+        if pendel and st != "unauffällig":
+            ohne = st
+            st = "Hinweis: Ventil pendelt"
+            zust.insert(0, f"Das Ventil pendelt: In den letzten 75 min ist es {pendel['aufreissen_75min']}× von etwa {pendel['von_schritten']} auf "
+                           f"{pendel['auf_schritte']} Schritte aufgerissen, im Mittel alle {str(pendel['abstand_min']).replace('.', ',')} min. Dazwischen steht es "
+                           "auf der Mindestöffnung – Unterkühlung und Überhitzung schwanken dadurch stark, die Werte sagen dann nichts "
+                           "über die Füllmenge. Ursache ist die Regelung des Ventils "
+                           "(P89/P90) oder ein träger Sauggas-Fühler, nicht die Kältemittelmenge.")
+        elif pendel:
+            zust.insert(0, f"Das Ventil pendelt (in 75 min {pendel['aufreissen_75min']}× aufgerissen, im Mittel alle "
+                           f"{str(pendel['abstand_min']).replace('.', ',')} min) – die Bewertung ist trotzdem unauffällig.")
+        # Einschätzung wie in der Grafik: Unterkühlung und Überhitzung ZUSAMMEN (Median), die Zeichen oben bleiben zum Nachvollziehen.
+        # Ventil-Hinweise (drosselt, pendelt) stehen in den Zuständen, sind aber kein Urteil über die Füllmenge.
+        zeichen = st
+        a_ = (sc - 6) / 4
+        viel_i = min(a_, 3 if shd <= 1 else 3 - (shd - 1) * 1.5)
+        wenig_i = min(-a_, (shd - 1) / 3)
+        f_ = viel_i if viel_i > 0 else -wenig_i if wenig_i > 0 else 0.0
+        st = ("Verdacht: zu viel Kältemittel" if f_ >= 2 else "Tendenz: eher zu viel" if f_ >= 1 else
+              "Verdacht: zu wenig Kältemittel" if f_ <= -2 else "Tendenz: eher zu wenig" if f_ <= -1 else "unauffällig")
         return st, {
+            "einschaetzung_wert": round(f_, 2), "bewertung_nach_zeichen": zeichen,
             "proben": n, "seit": dt_util.as_local(dt_util.utc_from_timestamp(buf[0][0])).strftime("%d.%m. %H:%M"),
             "letzte_probe": dt_util.as_local(dt_util.utc_from_timestamp(buf[-1][0])).strftime("%d.%m. %H:%M"),
             "unterkuehlung_k": sc, "ueberhitzung_abweichung_k": shd, "heissgas_ueberhitzung_k": dsh, "eev_schritte": eev,
             "kondensation_ueber_vorlauf_k": appr, "spreizung_k": spr,
             "eev_am_minimum_prozent": am_min, "eev_ganz_offen_prozent": offen, "eev_spanne": spanne, "p64_mindestoeffnung": p64,
             "p32_regelart": p32, "anzeichen_zu_viel": viel, "anzeichen_zu_wenig": wenig,
+            "zeichen_an_th": {"zu viel": viel_th, "zu wenig": wenig_th}, "eev_proben_ohne_vor_abtau": n_ev, "eev_pendel": pendel,
             "kriterien_je_richtung": sum(1 for x in k if x[0] == "zu viel"), "zustaende": zust,
-            "kriterien": [{"richtung": r, "kennwert": name, "wert": v, "einheit": e, "grenze": g, "erfuellt": ok}
+            "kriterien": [{"richtung": r, "kennwert": name, "wert": v, "einheit": e, "grenze": g, "erfuellt": ok, "an_th": name in th_k}
                           for r, name, v, e, g, ok in k],
         }
 
@@ -971,9 +1275,8 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         p = self.electric_power()
         if p is None or not self.grid_sensor:
             return None
-        g = min(p, self._grid_w() or 0.0)
-        b = min(p - g, self._batt_w())
-        return {"netz": round(g), "akku": round(b), "pv": round(p - g - b)}
+        g, b = quellen_teilen(p, 3_600_000, self._grid_signed(), self._batt_signed(), self._pv_w())  # W statt kWh
+        return {"netz": round(g), "akku": round(b), "pv": round(max(p - g - b, 0))}
 
     # ------------------------------------------------------------ Einsparungen
     def _track_ledger(self, now: datetime) -> None:
@@ -1009,11 +1312,63 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
     def outdoor_ext(self) -> float | None:
         return self._temp(self.entry.options.get(CONF_OUTDOOR_SENSOR))
 
+    def raumfuehler(self) -> dict[str, list]:
+        """Raumfühler aufteilen in ok und ausgefallen: „nicht verfügbar“/kein Zahlenwert oder seit RAUM_STILL_S keine
+        Meldung mehr (HA merkt sich mit last_reported auch Meldungen mit gleichem Wert – ein hängender Fühler fällt so auf)."""
+        ok, aus = [], []
+        jetzt = dt_util.utcnow()
+        for e in self.entry.options.get(CONF_ROOM_SENSORS) or []:
+            st = self.hass.states.get(e)
+            name = (st.attributes.get("friendly_name") if st else None) or e
+            try:
+                v = float(st.state)
+            except (AttributeError, TypeError, ValueError):
+                v = None
+            if v is None:
+                aus.append({"entity": e, "name": name, "grund": "liefert keinen Wert" + (f" ({st.state})" if st else " (nicht gefunden)"),
+                            "seit": dt_util.as_local(st.last_changed).strftime("%d.%m. %H:%M") if st else None})
+                continue
+            zuletzt = getattr(st, "last_reported", None) or st.last_updated
+            if (jetzt - zuletzt).total_seconds() > RAUM_STILL_S:
+                aus.append({"entity": e, "name": name, "grund": f"meldet seit über {RAUM_STILL_S // 3600} h nichts mehr (letzter Wert {v:.1f} °C)".replace(".", ",", 1),
+                            "seit": dt_util.as_local(zuletzt).strftime("%d.%m. %H:%M")})
+                continue
+            ok.append((e, v))
+        return {"ok": ok, "aus": aus}
+
     @property
     def room_now(self) -> float | None:
+        """Mittel der Raumfühler, die gerade liefern (ausgefallene zählen nicht)."""
         from .regelung import mean
 
-        return mean([self._temp(e) for e in self.entry.options.get(CONF_ROOM_SENSORS) or []])
+        return mean([v for _, v in self.raumfuehler()["ok"]])
+
+    def _raumfuehler_melden(self, now_ts: float) -> None:
+        """Ausfall eines Raumfühlers ab RAUM_MELDEN_S melden (HA-Glocke, optional Benachrichtigungsdienst), Rückkehr auch."""
+        rf = self.raumfuehler()
+        aus = {a["entity"]: a for a in rf["aus"]}
+        seit = self.__dict__.setdefault("_rf_seit", {})
+        for e in list(seit):
+            if e not in aus:
+                seit.pop(e)
+        for e in aus:
+            seit.setdefault(e, now_ts)
+        gemeldet = set(self.rg.get("rf_gemeldet", []))
+        faellig = {e for e, t in seit.items() if now_ts - t >= RAUM_MELDEN_S}
+        if faellig - gemeldet:
+            alle = not rf["ok"]
+            text = "\n".join(f"- **{aus[e]['name']}** {aus[e]['grund']}, seit {aus[e]['seit']}" for e in sorted(faellig))
+            text += ("\n\nKein Raumfühler liefert mehr: Die Raum-Nachführung der Regelung ist eingefroren, P09 bleibt beim Gelernten. "
+                     "Sonne, Prognose und Vorladen arbeiten weiter." if alle else
+                     "\n\nGerechnet wird mit den übrigen Raumfühlern.")
+            persistent_notification.async_create(self.hass, text, "Wärmepumpe: Raumfühler ausgefallen", "avarma_raumfuehler")
+            self._notify("⚠️ Wärmepumpe: Raumfühler ausgefallen", ", ".join(aus[e]["name"] for e in sorted(faellig)))
+            logbook.async_log_entry(self.hass, "Wärmepumpe", "Raumfühler ausgefallen: " + ", ".join(aus[e]["name"] for e in sorted(faellig)), DOMAIN)
+        if gemeldet and not faellig:
+            persistent_notification.async_dismiss(self.hass, "avarma_raumfuehler")
+            self._notify("Wärmepumpe: Raumfühler wieder da", "Alle Raumfühler liefern wieder Werte.")
+            logbook.async_log_entry(self.hass, "Wärmepumpe", "Raumfühler liefern wieder Werte", DOMAIN)
+        self.rg["rf_gemeldet"] = sorted(faellig)
 
     @property
     def nacht(self) -> bool | None:
@@ -1150,6 +1505,26 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             logbook.async_log_entry(self.hass, "Wärmepumpe", "Eigene Regelung: andere Raumfühler gewählt, "
                                     "Raum-Nachführung beginnt neu bei 0 K", DOMAIN)
         rg["fuehler"] = fuehler
+        # WP aus, nicht im Heizbetrieb oder nicht erreichbar: Raum-Nachführung einfrieren (z. B. nachts Heizen über
+        # Pufferspeicher, Sommerpause). Nach einer Pause ab 30 min: Raumpuffer der Pause verwerfen und 2 h Anlauf,
+        # bis die WP den Raum wieder warm hat – sonst gilt der ausgekühlte Raum sofort als „deutlich zu kalt“.
+        # Heizgrenze P135 (Sommerabschaltung nach Heizkurve): darüber bleibt die WP „Ein/Heizen“, heizt aber nicht.
+        # Pause ab Außen (WP-Fühler) ≥ P135; vorbei, sobald der Kompressor wieder im Heizbetrieb läuft oder es
+        # 2 K unter P135 ist (die Wiedereinschalt-Schwelle P136 ist nicht geklärt).
+        t4, hg = self.s(4360), self.s(addr(135))
+        if t4 is not None and hg:
+            if t4 >= hg:
+                rg["heizgrenze"] = True
+            elif rg.get("heizgrenze") and ((self.compressor_running and self.u(4612) == 2) or t4 < hg - 20):
+                rg["heizgrenze"] = False
+        heizt = self.u(REG_ON) == 1 and self.u(REG_MODE) in (2, 3) and not rg.get("heizgrenze")
+        if not heizt:
+            rg["pause_seit"] = rg.get("pause_seit") or now_ts
+        elif rg.get("pause_seit"):
+            if now_ts - rg["pause_seit"] >= R.PAUSE_MIN:
+                rg["anlauf_bis"], rg["room_buf"] = now_ts + R.ANLAUF, []
+            rg["pause_seit"] = None
+        anlauf = heizt and now_ts < (rg.get("anlauf_bis") or 0)
         # Raum-Mittel der letzten 3 h (und 1 h) puffern, Steigung der WP-Heizkurve mitlernen
         room = self.room_now
         buf = [b for b in rg.get("room_buf", []) if now_ts - b[0] <= 3 * 3600]
@@ -1210,13 +1585,37 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         # um denselben Betrag anheben; die Raum-Nachführung lernt in dieser Zeit nicht.
         nacht_k = R.NACHT_AUSGLEICH if nacht and rg.get("nacht_ausgleich") else 0.0
         lern, lern_ts = R.clamp(rg.get("lern", 0.0), -grenze, grenze), rg.get("lern_ts", 0.0)
-        if rg.get("on") and not nacht_k:
+        self._raumfuehler_melden(now_ts)
+        if rg.get("on") and not nacht_k and heizt and not anlauf and room is not None:
             lern, lern_ts = R.lern_schritt(lern, room3h, room1h, rg.get("soll", 22.0), now_ts, lern_ts, grenze,
                                              sonne + vor + prog, room1h_min, R.tag_fein(fein) if rg.get("tag_on") else fein,
                                              hoch_sperre=sperre)
             rg["lern"], rg["lern_ts"] = lern, lern_ts
+            # Tagesmittel der Raum-Nachführung (nur im Heizbetrieb) für das Mitwandern des Grundwerts
+            heute = now.date().isoformat()
+            lt = rg.setdefault("lern_tage", [])
+            if not lt or lt[-1][0] != heute:
+                lt.append([heute, 0.0, 0])
+                del lt[:-6]
+            lt[-1][1], lt[-1][2] = round(lt[-1][1] + lern, 2), lt[-1][2] + 1
+        if rg.get("on") and rg.get("wander_tag") != now.date().isoformat() and rg.get("base") is not None:
+            rg["wander_tag"] = now.date().isoformat()
+            schritt = R.grund_wandern(rg.get("lern_tage", []), rg["wander_tag"])
+            neu_base = round(R.clamp(rg["base"] + schritt, R.P09_MIN, R.P09_MAX), 1)
+            schritt = round(neu_base - rg["base"], 1)
+            if schritt:
+                alt_base, alt_lern = rg["base"], lern
+                rg.setdefault("base_start", alt_base)
+                rg["base"], rg["lern"] = neu_base, round(R.clamp(lern - schritt, -grenze, grenze), 1)
+                lern = rg["lern"]
+                for p in rg.get("kurve_pts", []):  # Lernpunkte für P08 auf den neuen Grundwert umrechnen
+                    p[2] = round(p[2] - schritt, 2)
+                rg["lern_tage"] = [t for t in rg.get("lern_tage", []) if t[0] == rg["wander_tag"]]
+                logbook.async_log_entry(self.hass, "Wärmepumpe", f"Eigene Regelung: Raum-Nachführung stand {R.WANDER_TAGE} Tage "
+                                        f"über ±{R.WANDER_AB:g} K – Grundwert P09 {alt_base:+.1f} → {neu_base:+.1f} K, Raum-Nachführung "
+                                        f"{alt_lern:+.1f} → {lern:+.1f} K (P09 selbst bleibt gleich)", DOMAIN)
         if (rg.get("on") and room is not None and t_wp is not None and p09 is not None and self.s(addr(19)) == 1
-                and self.u(REG_ON) == 1 and self.u(REG_MODE) in (2, 3) and not nacht):
+                and heizt and not anlauf and not nacht):
             kp = [p for p in rg.get("kurve_pts", []) if now_ts - p[0] <= 7 * 86400]
             if not kp or now_ts - kp[-1][0] >= 3600:
                 kp.append([now_ts, t_wp, lern, tag])
@@ -1231,6 +1630,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             target = round(R.clamp(target + nacht_k, R.P09_MIN, R.P09_MAX), 1)
         info = {"raum_mittel": room, "raum_3h": room3h, "raum_1h": room1h, "raum_soll": rg.get("soll", 22.0), "aussen_wp": t_wp,
                 "aussen_extern": self.outdoor_ext, "steigung": slope, "prognose_min": t_min, "grundwert": grund,
+                "grundwert_start": rg.get("base_start"), "lern_tagesmittel": [[t[0], round(t[1] / t[2], 1)] for t in rg.get("lern_tage", []) if t[2]],
                 "nacht": nacht, "nacht_vl_defizit": vl_defizit, "nacht_sperre": sperre,
                 "nacht_ausgleich": bool(rg.get("nacht_ausgleich")), "nacht_ausgleich_k": nacht_k,
                 "raum": lern, "sonne": sonne, "vorladen": vor, "ziel": target, "p09": p09, "max": grenze,
@@ -1246,8 +1646,12 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             info["status"] = "pausiert: keine Raumfühler gewählt – P09 steht auf dem Grundwert"
         elif self.s(addr(19)) != 1:
             info["status"] = "pausiert: Heizkurve der WP (P19) ist aus"
+        elif rg.get("heizgrenze") and self.u(REG_ON) == 1:
+            hg_txt = f"{hg / 10:.1f}".replace(".", ",") if hg else "?"
+            info["status"] = (f"pausiert: Heizgrenze P135 ({hg_txt} °C) – WP heizt nicht, Raum-Nachführung eingefroren, "
+                              f"Gelerntes bleibt ({lern:+.1f} K)")
         elif self.u(REG_ON) != 1 or self.u(REG_MODE) not in (2, 3):
-            info["status"] = "pausiert: WP aus oder nicht im Heizbetrieb"
+            info["status"] = f"pausiert: WP aus oder nicht im Heizbetrieb – Raum-Nachführung eingefroren, Gelerntes bleibt ({lern:+.1f} K)"
         elif p09 is None:
             info["status"] = "pausiert: keine Verbindung zur WP"
         elif nacht_k != rg.get("nacht_k_aktiv", 0.0):
@@ -1288,8 +1692,16 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             info["status"] = f"aktiv – wartet: nächste Änderung auf {target:+.1f} K ab {ab} (Parameter höchstens alle 30 min)"
         else:
             info["status"] = "aktiv – P09 passt (Abweichung unter 0,5 K)"
+        if anlauf and rg.get("on") and str(info.get("status", "")).startswith(("aktiv", "Absenkbremse", "Takt")):
+            bis = dt_util.as_local(dt_util.utc_from_timestamp(rg["anlauf_bis"])).strftime("%H:%M")
+            info["status"] += f" · Anlauf nach Pause bis {bis}: Raum-Nachführung lernt noch nicht"
+        rf_aus = self.raumfuehler()["aus"]
         if rg.get("on") and self.entry.options.get(CONF_ROOM_SENSORS) and room is None:
-            info["status"] += " · Raumfühler liefert gerade keinen Wert, Raum-Nachführung hält"
+            info["status"] += (" · ⚠️ Kein Raumfühler liefert: " + ", ".join(f"{a['name']} {a['grund']} (seit {a['seit']})" for a in rf_aus)
+                               + " – Raum-Nachführung eingefroren, P09 bleibt beim Gelernten")
+        elif rg.get("on") and rf_aus:
+            info["status"] += " · ⚠️ Raumfühler ausgefallen: " + ", ".join(a["name"] for a in rf_aus) + " – gerechnet wird mit den übrigen"
+        info["raumfuehler_aus"] = rf_aus
         if nacht_k and rg.get("on") and str(info.get("status", "")).startswith(("aktiv", "Absenkbremse", "Takt")):
             if "Nachtabsenkung" not in info["status"]:
                 info["status"] += f" · Nachtmodus: Absenkung der WP mit {nacht_k:+.1f} K ausgeglichen, Raum-Nachführung pausiert"
@@ -1769,12 +2181,34 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
 
     # ------------------------------------------------------------ Netzanteil des WP-Stroms
     @property
-    def grid_sensor(self) -> str | None:
+    def grid_sensor(self) -> str | list[str] | None:
         return self.entry.options.get(CONF_GRID_SENSOR) or None
 
     @property
-    def battery_sensor(self) -> str | None:
+    def battery_sensor(self) -> str | list[str] | None:
         return self.entry.options.get(CONF_BATTERY_SENSOR) or None
+
+    @property
+    def pv_sensor(self) -> str | list[str] | None:
+        """PV-Leistung (eine oder mehrere Entitäten, addiert); gesetzt = anteilige Aufteilung Netz/Akku/PV."""
+        return self.entry.options.get(_const.CONF_PV_SENSOR) or None
+
+    def _grid_signed(self) -> float | None:
+        """Netzleistung des Hauses in W (+ = Bezug, − = Einspeisung); mehrere Phasen addiert."""
+        return self._power_w(self.grid_sensor)
+
+    def _batt_signed(self) -> float:
+        """Akkuleistung in W, + = Laden (Option „zählt umgekehrt“ berücksichtigt); ohne Akku-Sensor 0."""
+        w = self._power_w(self.battery_sensor)
+        if w is None:
+            return 0.0
+        return -w if self.entry.options.get(CONF_BATTERY_INVERT) else w
+
+    def _pv_w(self) -> float | None:
+        if not self.pv_sensor:
+            return None
+        w = self._power_w(self.pv_sensor)
+        return None if w is None else max(w, 0.0)
 
     def _power_w(self, entity_id: str | list[str] | None) -> float | None:
         """Leistung in W; bei mehreren Entitäten (Phasen) die Summe."""
@@ -1827,14 +2261,15 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         letzten Schritt verteilt (gewichtet nach Kompressorlaufzeit) und mit dem in dieser Zeit
         gemessenen Netzbezug verglichen: Netzanteil = min(WP-Strom, Netzbezug). Vom Rest stammt
         min(Rest, Akku-Entladung) aus dem Akku, was dann noch übrig ist, aus PV. Annahme: Netzbezug
-        wird zuerst der WP zugerechnet, danach der Akku (PV-Anteil eher zu niedrig).
+        wird zuerst der WP zugerechnet, danach der Akku (PV-Anteil eher zu niedrig). Mit PV-Sensor
+        anteilig wie das ganze Haus (quellen_teilen).
         """
         if not self.grid_sensor:
             return
         dt = 0.0 if self._g_ts is None else min(ts - self._g_ts, 120)
         self._g_ts = ts
         if dt > 0:
-            self._gbuf.append((dt, bool(running), self._grid_w(), self._batt_w()))
+            self._gbuf.append((dt, bool(running), self._grid_signed(), self._batt_signed(), self._pv_w()))
             del self._gbuf[:-1500]
         src = self.energy_today("strom")
         if src is None:
@@ -1861,14 +2296,13 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                 return
             self.add_grid(now, delta, delta * share, delta * (bshare or 0.0))
             return
-        weights = [d * (1.0 if r else 0.05) for d, r, _, _ in buf]
+        weights = [d * (1.0 if r else 0.05) for d, r, *_ in buf]
         tot = sum(weights)
         grid = batt = 0.0
-        for (d, _r, w, b), wt in zip(buf, weights):
-            e = delta * wt / tot
-            g = min(e, w * d / 3_600_000)
+        for (d, _r, w, b, pv), wt in zip(buf, weights):
+            g, bt = quellen_teilen(delta * wt / tot, d, w, b, pv)
             grid += g
-            batt += min(e - g, b * d / 3_600_000)
+            batt += bt
         grid = min(grid, delta)
         self.add_grid(now, delta, grid, min(batt, delta - grid))
 

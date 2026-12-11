@@ -14,6 +14,7 @@ CONF_DASHBOARD = "dashboard"
 CONF_GRID_SENSOR = "grid_sensor"  # Netzleistung des Hauses in W (+ = Bezug), für den Netzanteil des WP-Stroms
 CONF_BATTERY_SENSOR = "battery_sensor"  # Akkuleistung in W (+ = Laden, − = Entladen, wie Victron), für den Akkuanteil
 CONF_BATTERY_INVERT = "battery_invert"  # Akku-Sensor zählt umgekehrt (+ = Entladen)
+CONF_PV_SENSOR = "pv_sensor"  # PV-Leistung in W (eine oder mehrere, addiert) – dann anteilige Aufteilung Netz/Akku/PV
 CONF_OUTDOOR_SENSOR = "outdoor_sensor"  # eigener Außenfühler (Regelung, Heizwärmebedarf)
 CONF_ROOM_SENSORS = "room_sensors"  # Raumfühler für die eigene Regelung (Mittelwert)
 CONF_WEATHER = "weather_entity"  # Wetter mit Stundenprognose (Vorladen vor Frost)

@@ -24,6 +24,7 @@ from .const import (
     PAGES,
     CONF_BATTERY_SENSOR,
     CONF_GRID_SENSOR,
+    CONF_PV_SENSOR,
     CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_NOTIFY, CONF_PROTOCOL, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_TECH_CODE, CONF_TECH_SWITCH,
     DEFAULT_PORT, DEFAULT_SCAN, DEFAULT_SLAVE, DOMAIN,
     CONF_STROM_AMPERE, CONF_STROM_LEISTUNG, CONF_STROM_QUELLE, CONF_STROM_ZAEHLER, CONF_VERGLEICH, CONF_ABTAU,
@@ -107,6 +108,14 @@ class AvarmaConfigFlow(ConfigFlow, domain=DOMAIN):
         return AvarmaOptionsFlow()
 
 
+def _liste(v):
+    """Bisher als eine Entität gespeichert → Liste für Felder mit Mehrfachauswahl."""
+    return [v] if isinstance(v, str) else v
+
+
+LEISTUNG_N = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True))
+
+
 class AvarmaOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -140,11 +149,10 @@ class AvarmaOptionsFlow(OptionsFlow):
                                               multiple=True, mode=selector.SelectSelectorMode.LIST)),
             vol.Required(CONF_SCAN_INTERVAL, default=o.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN)):
                 vol.All(vol.Coerce(int), vol.Range(5, 120)),
-            vol.Optional(CONF_GRID_SENSOR, description={"suggested_value": o.get(CONF_GRID_SENSOR)}):
-                selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power")),
-            vol.Optional(CONF_BATTERY_SENSOR, description={"suggested_value": o.get(CONF_BATTERY_SENSOR)}):
-                selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power")),
+            vol.Optional(CONF_GRID_SENSOR, description={"suggested_value": _liste(o.get(CONF_GRID_SENSOR))}): LEISTUNG_N,
+            vol.Optional(CONF_BATTERY_SENSOR, description={"suggested_value": _liste(o.get(CONF_BATTERY_SENSOR))}): LEISTUNG_N,
             vol.Required(CONF_BATTERY_INVERT, default=o.get(CONF_BATTERY_INVERT, False)): bool,
+            vol.Optional(CONF_PV_SENSOR, description={"suggested_value": _liste(o.get(CONF_PV_SENSOR))}): LEISTUNG_N,
             vol.Optional(CONF_OUTDOOR_SENSOR, description={"suggested_value": o.get(CONF_OUTDOOR_SENSOR)}):
                 selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature")),
             vol.Optional(CONF_ROOM_SENSORS, description={"suggested_value": o.get(CONF_ROOM_SENSORS)}):
@@ -169,7 +177,7 @@ def _zaehler_schema(o: dict) -> vol.Schema:
     # Strom: mehrere wählbar (z. B. die drei Phasen eines Shelly 3EM), werden addiert
     energie_n = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="energy", multiple=True))
     leistung_n = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True))
-    ampere = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="current"))
+    ampere = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="current", multiple=True))
 
     def opt(key, sel):
         v = o.get(key)
@@ -183,7 +191,7 @@ def _zaehler_schema(o: dict) -> vol.Schema:
         vol.Required(CONF_WAERME_QUELLE, default=o.get(CONF_WAERME_QUELLE, QUELLE_WP)): QUELLE_SEL,
         **opt(CONF_WAERME_ZAEHLER, energie), **opt(CONF_WAERME_LEISTUNG, leistung),
         vol.Required(CONF_SPANNUNG_QUELLE, default=o.get(CONF_SPANNUNG_QUELLE, SPANNUNG_WP)): SPANNUNG_SEL,
-        **opt(CONF_SPANNUNG_SENSOR, selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="voltage"))),
+        **opt(CONF_SPANNUNG_SENSOR, selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="voltage", multiple=True))),
         vol.Required(CONF_SPANNUNG_WERT, default=o.get(CONF_SPANNUNG_WERT, SPANNUNG_STANDARD)): selector.NumberSelector(
             selector.NumberSelectorConfig(min=100, max=450, step=1, unit_of_measurement="V", mode=selector.NumberSelectorMode.BOX)),
         vol.Required(CONF_VERGLEICH, default=o.get(CONF_VERGLEICH, False)): bool,

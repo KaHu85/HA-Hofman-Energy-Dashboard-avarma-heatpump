@@ -19,7 +19,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_OUTDOOR_SENSOR, CONF_PAGES, CONF_PAGES_KNOWN, CONF_PROTOCOL, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_WEATHER, DEFAULT_SCAN, DOMAIN, PLATFORMS,
+    CONF_BATTERY_INVERT, CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_OUTDOOR_SENSOR, CONF_PAGES, CONF_PAGES_KNOWN, CONF_PROTOCOL, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_WEATHER, DEFAULT_SCAN, DOMAIN, PLATFORMS,
     STATIC_URL,
 )
 from .coordinator import AvarmaCoordinator
@@ -90,13 +90,19 @@ def _migrate_registry(hass: HomeAssistant) -> int:
     return n
 
 
-def _grid_backfill(hass: HomeAssistant, strom_id: str, grid_id: str, until: float,
-                   batt_id: str | None = None) -> list[tuple[float, float, float, float]]:
+def _grid_backfill(hass: HomeAssistant, strom_id: str, grid_id: str | list[str], until: float,
+                   batt_id: str | list[str] | None = None, pv_id: str | list[str] | None = None,
+                   b_inv: bool = False) -> list[tuple[float, float, float, float]]:
     """Netz- und Akkuanteil des WP-Stroms rückwirkend aus den Statistiken (5-Minuten-Werte, davor Stundenwerte).
 
     Liefert (Zeitpunkt, WP-Strom kWh, davon Netz kWh, davon Akku kWh) je Zeitabschnitt seit Jahresbeginn.
     Mittelwerte glätten Laden/Entladen innerhalb eines Abschnitts – rückwirkend nur eine Näherung.
+    Mehrere Entitäten (Phasen, Wechselrichter) werden je Zeitabschnitt addiert; mit PV anteilig (quellen_teilen).
     """
+    from .coordinator import quellen_teilen
+
+    ids = lambda v: [] if not v else v if isinstance(v, list) else [v]  # noqa: E731
+    g_ids, b_ids, pv_ids = ids(grid_id), ids(batt_id), ids(pv_id)
     from datetime import datetime, timedelta
 
     from homeassistant.components.recorder.statistics import statistics_during_period
@@ -108,14 +114,23 @@ def _grid_backfill(hass: HomeAssistant, strom_id: str, grid_id: str, until: floa
     for period, step in (("5minute", 300), ("hour", 3600)):
         frm = start if period == "5minute" else start
         to = end if period == "5minute" else short_from or end
-        st = statistics_during_period(hass, frm, to, {strom_id, grid_id} | ({batt_id} if batt_id else set()),
-                                      period, None, {"mean", "sum"})
-        e = {(r["start"] if isinstance(r["start"], float) else r["start"].timestamp()): r.get("sum")
-             for r in st.get(strom_id, [])}
-        g = {(r["start"] if isinstance(r["start"], float) else r["start"].timestamp()): r.get("mean")
-             for r in st.get(grid_id, [])}
-        bt = {(r["start"] if isinstance(r["start"], float) else r["start"].timestamp()): r.get("mean")
-              for r in st.get(batt_id, [])} if batt_id else {}
+        st = statistics_during_period(hass, frm, to, {strom_id, *g_ids, *b_ids, *pv_ids}, period, None, {"mean", "sum"})
+        t0 = lambda r: r["start"] if isinstance(r["start"], float) else r["start"].timestamp()  # noqa: E731
+        e = {t0(r): r.get("sum") for r in st.get(strom_id, [])}
+
+        def summe(lst: list[str], alle: bool) -> dict[float, float]:
+            """Mittelwerte mehrerer Entitäten je Zeitabschnitt addieren (alle = nur, wenn jede einen Wert hat)."""
+            werte: dict[float, list[float]] = {}
+            for x in lst:
+                for r in st.get(x, []):
+                    if r.get("mean") is not None:
+                        werte.setdefault(t0(r), []).append(r["mean"])
+            return {t: sum(v) for t, v in werte.items() if not alle or len(v) == len(lst)}
+
+        g, bt = summe(g_ids, True), summe(b_ids, False)
+        pvw = summe(pv_ids, True) if pv_ids else {}
+        if b_inv:
+            bt = {t: -v for t, v in bt.items()}
         ks = sorted(k for k in e if e[k] is not None)
         if period == "5minute":
             short_from = datetime.fromtimestamp(ks[0], dt_util.UTC) if ks else None
@@ -128,9 +143,9 @@ def _grid_backfill(hass: HomeAssistant, strom_id: str, grid_id: str, until: floa
             part = de / len(bins)
             grid = batt = 0.0
             for t in bins:
-                gp = min(part, max(g.get(t) or 0, 0) * step / 3_600_000)
+                gp, bp = quellen_teilen(part, step, g.get(t), bt.get(t) or 0.0, pvw.get(t) if pv_ids else None)
                 grid += gp
-                batt += min(part - gp, max(-(bt.get(t) or 0), 0) * step / 3_600_000)
+                batt += bp
             out.append((b, de, grid, batt))
             last = b
         if period == "hour" and short_from is None:
@@ -260,7 +275,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _fix_entity_ids(hass, entry, coord)
 
-    g_init = "|".join(filter(None, (coord.grid_sensor, coord.battery_sensor, "gl2")))
+    _ids = lambda v: ",".join(v) if isinstance(v, list) else v  # noqa: E731
+    g_init = "|".join(filter(None, (_ids(coord.grid_sensor), _ids(coord.battery_sensor),
+                                    ("pv:" + _ids(coord.pv_sensor)) if coord.pv_sensor else None, "gl2")))
     if coord.grid_sensor and coord.acc.get("g_init") != g_init and "recorder" in hass.config.components:
         import time as _time
 
@@ -274,11 +291,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         year = str(dt_util.now().year)  # Monatsanteile des laufenden Jahres werden neu berechnet
         coord.acc["gl"] = {k: v for k, v in (coord.acc.get("gl") or {}).items() if not k.startswith(year)}
         coord.acc["gd"] = {}
-        batt_id = coord.battery_sensor
+        batt_id, pv_id = coord.battery_sensor, coord.pv_sensor
+        b_inv = bool(entry.options.get(CONF_BATTERY_INVERT))
 
         async def _backfill() -> None:
             try:
-                rows = await get_instance(hass).async_add_executor_job(_grid_backfill, hass, strom_id, sensor_id, until, batt_id)
+                rows = await get_instance(hass).async_add_executor_job(_grid_backfill, hass, strom_id, sensor_id, until, batt_id,
+                                                                     pv_id, b_inv)
             except Exception:  # noqa: BLE001
                 _LOGGER.warning("Netzanteil konnte nicht rückwirkend berechnet werden", exc_info=True)
                 return
@@ -362,7 +381,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         try:  # nur die in den Optionen gewählten Seiten
             xs = coord.ext_cfg("strom")
-            mess = mess_regeln(xs is not None, coord.ext("waerme"), xs["i"] if xs else None, coord.vergleich)
+            mess = mess_regeln(xs is not None, coord.ext("waerme"), coord.ampere_entity, coord.vergleich)
             fname = await hass.async_add_executor_job(write_filtered, hass, d.get(CONF_PAGES), d.get(CONF_PAGES_KNOWN),
                                                         d.get(CONF_WEATHER), kurznamen(hass, entry.entry_id), mess,
                                                         bool(d.get(CONF_OUTDOOR_SENSOR)), coord.abtau_abziehen)

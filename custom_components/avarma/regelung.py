@@ -73,6 +73,28 @@ def mean(values: list[float | None]) -> float | None:
     return round(sum(vals) / len(vals), 2) if vals else None
 
 
+WANDER_AB = 3.0     # K: steht die Raum-Nachführung 3 ganze Tage im Mittel darüber (bzw. unter −3 K) …
+WANDER_TAGE = 3     # … wandert der Grundwert P09 um den kleinsten dieser Tagesmittel (0,5er-Schritte) mit
+WANDER_MIN_N = 36   # Tage mit weniger Heiz-Takten der Regelung (5 min) zählen nicht (≈ 3 h Heizbetrieb)
+
+
+def grund_wandern(tage: list[list], heute: str) -> float:
+    """Verschiebung des Grundwerts aus den letzten ganzen Tagen [Tag, Summe Raum-Nachführung, Anzahl] (0 = nichts)."""
+    ganz = [t for t in tage if t[0] != heute and t[2] >= WANDER_MIN_N][-WANDER_TAGE:]
+    if len(ganz) < WANDER_TAGE:
+        return 0.0
+    mittel = [t[1] / t[2] for t in ganz]
+    if all(m > WANDER_AB for m in mittel):
+        return round(min(mittel) * 2) / 2
+    if all(m < -WANDER_AB for m in mittel):
+        return round(max(mittel) * 2) / 2
+    return 0.0
+
+
+PAUSE_MIN = 30 * 60  # WP so lange aus/nicht im Heizbetrieb → danach Anlauf, bevor die Raum-Nachführung wieder lernt
+ANLAUF = 2 * 3600    # Anlaufzeit nach einer Pause
+
+
 def lern_schritt(lern: float, raum: float | None, raum_kurz: float | None, soll: float, now: float, zuletzt: float,
                  grenze: float = MAX_STANDARD, rest: float = 0.0, raum_min: float | None = None,
                  f: dict[str, float] | None = None, hoch_sperre: bool = False) -> tuple[float, float]:

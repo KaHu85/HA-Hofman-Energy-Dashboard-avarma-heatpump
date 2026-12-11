@@ -151,6 +151,11 @@ class BereichSensor(CalcSensor):
     _unrecorded_attributes = frozenset({"heute", "verlauf", "zuletzt"})
 
 
+class FuellVerlaufSensor(CalcSensor):
+    """Momentaufnahmen für die Füllmengen-Grafik – groß, darum nicht im Verlauf (nur die Anzahl)."""
+    _unrecorded_attributes = frozenset({"grenzen", "punkte", "eev_mitte"})
+
+
 class FuellSensor(CalcSensor):
     """Füllmengen-Vermutung: Kennwerte ändern sich minütlich – nur der Zustand kommt in den Verlauf."""
     _unrecorded_attributes = frozenset({"proben", "seit", "letzte_probe", "unterkuehlung_k", "ueberhitzung_abweichung_k",
@@ -158,7 +163,8 @@ class FuellSensor(CalcSensor):
                                         "spreizung_k", "anzeichen_zu_viel", "anzeichen_zu_wenig", "kriterien",
                                         "eev_am_minimum_prozent", "eev_ganz_offen_prozent", "eev_spanne", "p64_mindestoeffnung",
                                         "p32_regelart", "kriterien_je_richtung", "zustaende",
-                                        "proben_noetig", "hinweis"})
+                                        "proben_noetig", "hinweis", "verlauf", "zeichen_an_th", "eev_proben_ohne_vor_abtau", "eev_pendel",
+                                        "einschaetzung_wert", "bewertung_nach_zeichen"})
 
 
 def _t(c, reg):
@@ -255,7 +261,8 @@ def _power_attrs(c):
             "abgleich_kwh": round(c.acc.get("pf_m", 0.0), 1), "phasen": c.phasen,
             "phasenfaktor": round(c.phasen_faktor, 3), "wp_stromzaehler_faktor": round(c.strom_faktor, 3),
             "zaehler_verhaeltnis": None if r is None else round(r, 3),
-            **{f"jetzt_{k}_w": v for k, v in (c.power_sources() or {}).items()}}
+            **{f"jetzt_{k}_w": v for k, v in (c.power_sources() or {}).items()},
+            "aufteilung": ("anteilig wie das ganze Haus" if c.pv_sensor else "Netz zuerst") if c.grid_sensor else None}
 
 
 def _ratio(w, s):
@@ -343,6 +350,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
                              attrs=(lambda p: lambda c: {"erfasst_seit": (c.acc.get("abw") or {}).get("seit")})(p), prec=2)
             ent.pin(f"sensor.wp_{key.replace('ae', 'a')}")
             ents.append(ent)
+    ent = CalcSensor(c, "vorlauf_soll_wirksam", "Vorlauf-Soll wirksam", lambda c: (c.vorlauf_bereich() or {}).get("soll"), "°C",
+                     T, MS, "mdi:thermometer-check", attrs=lambda c: {k: v for k, v in (c.vorlauf_bereich() or {}).items() if k != "soll"},
+                     prec=1)
+    ent.pin("sensor.wp_vorlauf_soll_wirksam")
+    ents.append(ent)
+    xs = c.ext_cfg("strom")
+    if xs and isinstance(xs["i"], list) and len(xs["i"]) > 1:  # Stromstärke mehrerer Phasen: Mittelwert
+        ids = xs["i"]
+        ent = CalcSensor(c, "strom_eigen", "Strom (eigener Zähler)", lambda c: c.mittelwert(ids, -1), "A",
+                         SensorDeviceClass.CURRENT, MS, "mdi:current-ac",
+                         attrs=lambda c: {"phasen": {e: c.mittelwert(e, -1) for e in ids}, "berechnung": "Mittelwert der Phasen"})
+        ent.pin("sensor.wp_strom_eigener_zahler")
+        ents.append(ent)
+    hz_attrs = lambda p: lambda c: {  # noqa: E731
+        "e1_laufzeit_min": c.heizstab_wert(p, 2), "e2_laufzeit_min": c.heizstab_wert(p, 3),
+        "e1_einschaltungen_beim_abtauen": c.heizstab_wert(p, 4), "p116_einrechnen": c.u(addr(116)),
+        "e1_leistung_kw_p118": c.heizstab_kw(1), "e2_leistung_kw_p119": c.heizstab_kw(2),
+        "erfasst_seit": (c.acc.get("hz") or {}).get("seit")}
+    for p, key, name, sc in (("day", "heizstab_strom_heute", "Heizstab Strom heute", TI),
+                             ("month", "heizstab_strom_monat", "Heizstab Strom Monat", None),
+                             ("year", "heizstab_strom_jahr", "Heizstab Strom Jahr", None)):
+        ent = CalcSensor(c, key, name, (lambda p: lambda c: c.heizstab_wert(p, 1))(p), "kWh", E, sc, "mdi:heating-coil",
+                         attrs=hz_attrs(p), prec=2)
+        ent.pin(f"sensor.wp_{key}")
+        ents.append(ent)
+    ent = CalcSensor(c, "heizstab_e1_laufzeit_heute", "Heizstab E1 Laufzeit heute", lambda c: c.heizstab_wert("day", 2),
+                     "min", None, TI, "mdi:timer-outline", prec=1)
+    ent.pin("sensor.wp_heizstab_e1_laufzeit_heute")
+    ents.append(ent)
     ent = CalcSensor(c, "ueberhitzung_soll", "Überhitzung Soll", lambda c: _sh_soll(c)[0], "K", None, MS,
                      "mdi:thermometer-check", attrs=lambda c: {"parameter": f"P{_sh_soll(c)[1]}" if _sh_soll(c)[1] else None})
     ent.pin("sensor.wp_uberhitzung_soll")
@@ -355,6 +391,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ent = FuellSensor(c, "kaeltemittel_fuellung", "Kältemittel-Füllmenge (Vermutung)", lambda c: c.fuellung()[0], None, None, None,
                      "mdi:gauge", attrs=lambda c: c.fuellung()[1])
     ent.pin("sensor.wp_kaltemittel_fullmenge_vermutung")
+    ents.append(ent)
+    ent = FuellVerlaufSensor(c, "kaeltemittel_verlauf", "Kältemittel-Füllmenge Momentaufnahmen",
+                             lambda c: len(c.fuell_verlauf()["punkte"]), None, None, None, "mdi:chart-bell-curve",
+                             attrs=lambda c: c.fuell_verlauf())
+    ent.pin("sensor.wp_kaltemittel_fullmenge_momentaufnahmen")
     ents.append(ent)
     ent = CalcSensor(c, "leistung_el", "Leistung elektrisch", lambda c: c.electric_power(), "W",
                      SensorDeviceClass.POWER, MS, "mdi:flash", attrs=_power_attrs)

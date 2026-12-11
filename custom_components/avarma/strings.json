@@ -43,9 +43,10 @@
           "scan_interval": "Polling interval (seconds)",
           "dashboard": "Provide the dashboard “Wärmepumpe” (updated automatically with the integration)",
           "pages": "Seiten im Dashboard „Wärmepumpe“ (Arbeitsstatus, Takte & Energie, Fehler und Parameter sind immer dabei)",
-          "grid_sensor": "Netzleistung des Hauses (W, + = Bezug) – für den PV/Akku-Anteil am WP-Strom, leer = aus",
-          "battery_sensor": "Akkuleistung (W, + = Laden, − = Entladen, wie Victron) – trennt Akku- und PV-Anteil am WP-Strom, leer = PV/Akku gemeinsam",
+          "grid_sensor": "Netzleistung des Hauses (W, + = Bezug; mehrere, z. B. drei Phasen, werden addiert) – für den PV/Akku-Anteil am WP-Strom, leer = aus",
+          "battery_sensor": "Akkuleistung (W, + = Laden, − = Entladen, wie Victron; mehrere werden addiert) – trennt Akku- und PV-Anteil am WP-Strom, leer = PV/Akku gemeinsam",
           "battery_invert": "Akku-Sensor zählt umgekehrt (+ = Entladen, z. B. manche Hybrid-Wechselrichter)",
+          "pv_sensor": "PV-Leistung (W, optional; mehrere, z. B. Wechselrichter oder Strings, werden addiert) – dann bekommt die WP Netz, Akku und PV anteilig wie das ganze Haus, leer = Netz zuerst",
           "outdoor_sensor": "Eigener Außenfühler (optional) – statt des WP-Fühlers für eigene Regelung und Heizwärmebedarf",
           "room_sensors": "Raumfühler für die eigene Regelung (einer oder mehrere, gerechnet wird mit dem Mittelwert)",
           "weather_entity": "Wetter mit Stundenprognose (optional) – für den Prognose-Baustein der Regelung und das Vorladen vor Frost"
@@ -56,15 +57,15 @@
             "description": "Without own meters the integration uses the heat pump's values (its electricity meter, heat from flow × spread). With an own meter (e.g. Shelly EM, calibrated meter via Modbus or optical reader, heat meter) all pages, COP, SPF, PV share and savings use it. When switching, it takes over today's, this month's and this year's values from the heat pump and counts on from there. The voltage for U × I can come from an own sensor or a fixed value instead of the heat pump's (often too low) internal value; the heat pump's kWh are then corrected in the same ratio from the next day on.",
             "data": {
               "strom_quelle": "Electricity: calculate with",
-              "strom_zaehler": "Electricity: own meter (reading in kWh or Wh; several are added up, e.g. the three phases of a Shelly 3EM)",
-              "strom_leistung": "Electricity: own power (W, optional – several are added up; otherwise U × I of the heat pump)",
-              "strom_ampere": "Electricity: own current (A, optional – replaces “Kompressor Strom” in the dashboard)",
+              "strom_zaehler": "Electricity: own meter (reading in kWh or Wh; several are added up, e.g. the three phases of a Shelly 3EM – for a single-phase heat pump only its phase)",
+              "strom_leistung": "Electricity: own power (W, optional – several are added up, for a single-phase heat pump only its phase; otherwise U × I of the heat pump)",
+              "strom_ampere": "Electricity: own current (A, optional; several, e.g. three phases, are averaged – for a single-phase heat pump only its phase; replaces “Kompressor Strom” in the dashboard)",
               "waerme_quelle": "Heat: calculate with",
               "waerme_zaehler": "Heat: heat meter (reading in kWh, Wh or MWh)",
               "waerme_leistung": "Heat: heat meter power (W/kW, optional – otherwise flow × spread of the heat pump)",
               "wp_vergleich": "Also show the heat pump's own values in the graphs (energy per day, power, current)",
               "spannung_quelle": "Voltage for U × I",
-              "spannung_sensor": "Voltage: own sensor (V, e.g. Shelly or meter; for 3-phase the phase voltage ≈ 230 V)",
+              "spannung_sensor": "Voltage: own sensor (V, e.g. Shelly or meter; for 3-phase the phase voltage ≈ 230 V, several phases are averaged – for a single-phase heat pump only its phase)",
               "spannung_wert": "Voltage: fixed value (V)",
               "abtau_abziehen": "Heat: subtract the heat taken during defrosting (honest COP/SPF) – when defrosting, the heat pump takes heat from the heating water and has to reheat it afterwards. Its heat counter (and most heat meters) only count forward. When ticked, this loss (flow × spread when negative) is subtracted from the heat used for COP and SPF and shown on “Takte & Energie”"
             }

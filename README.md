@@ -23,11 +23,21 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 
 > 🤖 **Komplett mit [Claude](https://claude.ai) (Anthropic) erstellt.** Registeranalyse, Home-Assistant-Integration, Dashboard, Display-Nachbau, Parameterliste und diese Anleitung sind im Dialog mit Claude entstanden. Getestet und abgeglichen an der echten Anlage.
 
+### Neu in 1.3.6
+
+- **Kältemittel-Füllmenge als Hinweis, neu und für Laien lesbar:** oben groß die Einschätzung (**unauffällig**, **Tendenz** oder **Verdacht** zu viel/zu wenig) mit Skala, darunter ein Kästchen je Stunde der letzten 24 h. Bewertet werden **Unterkühlung und Überhitzung zusammen**, wie ein Kältetechniker liest: hoch/niedrig = zu viel, niedrig/hoch = zu wenig, **beide hoch = das Ventil drosselt**, keine Frage der Füllmenge. Immer sichtbar: *nur ein Hinweis aus den Fühlerwerten, keine Messung*. Siehe [Kältemittel-Füllmenge](#kältemittel-füllmenge-hinweis).
+- **Kältekreis-Analyse:** TH, Ty, Td, TOut, Ts, TL, Pd, Ps, Kompressor-Hz und EEV **in einem Diagramm**, darüber lückenlos **Betrieb** (ruhiger Lauf, Frequenzwechsel, Anlauf, Abtauen, Ölrückführung, Warmwasser, aus), **Füllmenge**, **Ventil** (ruhig, Mindestöffnung, pendelt, jedes Aufreißen) und **Extras** (Nachtmodus, Heizstab). Zoom-Leiste, Doppelklick = 1 Stunde, antippen springt zu einem Abschnitt.
+- **Ventil-Pendeln erkannt:** reißt das Expansionsventil regelmäßig von der Mindestöffnung auf und schließt wieder, steht das als Hinweis in Karte und Analyse – Ursache ist dann die Regelung des Ventils, nicht die Füllmenge.
+- **Vorlauf-Tacho mit Regelbereich** (Hauptbild): die Farben wandern mit dem Soll, auf das die WP gerade regelt (Heizkurve, P02, P04, P03); neu in Ampel und Tagestabelle: **Vorlauf zum Soll**. Siehe [Vorlauf-Tacho](#vorlauf-tacho).
+- **Dreiphasig überall mehrfach wählbar:** Stromstärke und Spannung (gemittelt), Netz- und Akkuleistung (addiert). Neues Feld **PV-Leistung**: dann teilt die Integration den WP-Strom **anteilig wie das ganze Haus** auf Netz, Akku und PV auf (statt „Netz zuerst“).
+- **Heizstab E1 beim Abtauen:** Die WP meldet das Schalten der Klemmen E1 bei jeder Abtauung in einem eigenen Bit – „Heizstab 1“ zeigt das jetzt an; neu Heizstab-Strom und -Laufzeit. Siehe [Heizstab](#heizstab-e1e2).
+- **Eigene Regelung robuster:** lernt nicht weiter, solange die WP aus ist, nicht heizt oder über der **Heizgrenze P135** steht (danach 2 h Anlauf); der **Grundwert wandert mit**, wenn die Raum-Nachführung tagelang an einer Seite steht; **Raumfühler-Ausfall** (auch „hängende“ Fühler) wird erkannt, gemeldet und friert die Raum-Nachführung ein. Siehe [Pausen, Fühler-Ausfall und Grundwert](#pausen-fühler-ausfall-und-grundwert).
+
 ### Neu in 1.3.5
 
 - **Seite Kältekreis neu:** Reihenfolge Erklärung → Live-Werte → Füllmenge und Ampel → Verlauf → genaue Aufzeichnung. Kürzel vom Display mit unseren Namen in Klammern, z. B. „Ts (Sauggas) − TL (Verdampfung)“.
 - **Kältekreis-Ampel als eigene Karte:** 8 Kennwerte (neu: **Heißgas-Überhitzung Td − TH** und **Expansionsventil**), je Zeile Ampelpunkt, Richtwert und ein Balken mit dem Richtbereich. Darunter steht, **wie lange der Wert heute im Bereich lag, wie oft und wie lange er daneben war**. Steht der Kompressor, zeigt sie die letzten Werte aus ruhigem Betrieb. Richtwerte überarbeitet, der Temperaturhub hängt jetzt vom Vorlauf ab. Siehe [Kältekreis](#kältekreis).
-- **Kältemittel-Füllmenge (Vermutung):** bewertet Unterkühlung, Heißgas-Überhitzung, Überhitzung gegen Soll, Kondensation über Vorlauf und die Stellung des Expansionsventils über die letzten 2 Stunden ruhigen Betrieb. Ergebnis „unauffällig“, „Tendenz“ oder „Verdacht: zu viel/zu wenig Kältemittel“. Nur ein Hinweis, keine Messung.
+- **Kältemittel-Füllmenge (Vermutung, ab 1.3.6 „Hinweis“):** bewertet Unterkühlung, Heißgas-Überhitzung, Überhitzung gegen Soll, Kondensation über Vorlauf und die Stellung des Expansionsventils über die letzten 2 Stunden ruhigen Betrieb. Ergebnis „unauffällig“, „Tendenz“ oder „Verdacht: zu viel/zu wenig Kältemittel“. Nur ein Hinweis, keine Messung.
 - **Zeit im Richtbereich je Tag** als Tabelle (14 Tage sichtbar, bis 30 Tage aufklappbar) und **genaue Aufzeichnung** von Überhitzung (Ist/Soll), Unterkühlung und Heißgas-Überhitzung.
 - **Neue Option „Wärmeentzug beim Abtauen gegenrechnen“** (Eigene Zähler): Beim Abtauen holt sich die WP Wärme aus dem Heizwasser, die der Wärmezähler nicht abzieht. Mit Haken rechnen **COP und JAZ netto**, die COP-Kacheln zeigen **netto │ brutto** nebeneinander, und „Takte & Energie“ zeigt den Wärmeentzug je Tag, Woche, Monat und Jahr. Siehe [Abtauen in COP und JAZ](#abtauen-in-cop-und-jaz-optional).
 - **Energie-Kacheln ab 1.000 kWh in MWh** (z. B. „3,07 MWh“ statt „3.066,60 k…“), Nachkommastellen nach Größe.
@@ -93,9 +103,9 @@ Welche Seiten das Dashboard zeigt, entscheidest du selbst – **jederzeit**, nic
 ## Was du bekommst
 
 - **Nachgebautes Display „Arbeitsstatus“**: Kältekreis mit allen Live-Werten (Ps/Pd, Ts/Td/Tc, TOut/TIn, Q, Ty, Kompressor A/Hz, EEV, Lüfter) und den Ausgängen C1–C3, G1/G2, E1/E2, 4-Wege-Ventil und Öl-Heizung (Verdichter-Heizband).
-- **Hauptbild** mit TOut und OTC (Heizkurven-Soll), **EIN/AUS-Knopf** mit Sicherheitsabfrage, **Betriebsart** (Heizen / WW / Kühlen …) und **Nachtmodus** samt Uhrzeiten.
+- **Hauptbild** mit TOut und dem wirksamen Soll (Heizkurve, P02, Warmwasser) als Tacho, dessen Farben mit dem Soll mitwandern, **EIN/AUS-Knopf** mit Sicherheitsabfrage, **Betriebsart** (Heizen / WW / Kühlen …) und **Nachtmodus** samt Uhrzeiten.
 - **Takt-Zählung**: Kompressor-Starts heute, Woche, Monat, Jahr und gesamt (aus dem internen Zähler der WP), dazu Laufzeit, Ø Laufzeit pro Start, Balkendiagramme und eine Aufzeichnung jedes Starts und Stopps.
-- **Kältekreis**: Ampel mit 8 Kennwerten (Überhitzung gegen den in der WP eingestellten Sollwert, Unterkühlung, Heißgas-Überhitzung Td − TH, Expansionsventil, Temperaturhub, Abstände Luft/Wasser, Spreizung), Zeit im Richtbereich je Tag, Vermutung zur Kältemittel-Füllmenge und genaue Aufzeichnung – mit aufklappbaren Erklärungen.
+- **Kältekreis**: Ampel mit 9 Kennwerten (Überhitzung gegen den in der WP eingestellten Sollwert, Unterkühlung, Heißgas-Überhitzung Td − TH, Expansionsventil, Temperaturhub, Abstände Luft/Wasser, Spreizung, Vorlauf zum Soll), Zeit im Richtbereich je Tag, **Hinweis zur Kältemittel-Füllmenge** (mit 24-h-Übersicht je Stunde), **Kältekreis-Analyse** mit allen Werten übereinander und genaue Aufzeichnung – mit aufklappbaren Erklärungen.
 - **Energie** aus den Zählern der Wärmepumpe (wie am Display): Wärme, Strom, erneuerbar, COP heute, JAZ – optional netto mit abgezogenem Wärmeentzug beim Abtauen.
 - **Leistung jetzt**: elektrische Leistung in Watt (aus Spannung × Strom der WP, laufend am Stromzähler abgeglichen; 3-phasige Modelle, eigene Zähler und eigene Spannung werden berücksichtigt), Wärmeleistung und **COP jetzt**.
 - **Seite „Einsparungen“**: Heizkosten der WP im Vergleich zu **Heizöl, Gas, Pellets und Stückholz** – eigene Preise, Grundgebühren und Wartung eintragbar, Ersparnis und CO₂ je Monat und Jahr als Balkendiagramm. Mit PV zusätzlich **Heizkosten der WP mit und ohne PV** und die **Ersparnis durch die PV**.
@@ -254,8 +264,9 @@ Den Ordner `custom_components/avarma` aus diesem Repository nach `<config>/custo
 | **Dashboard bereitstellen** | legt das Dashboard „Wärmepumpe“ an (Standard: ein), siehe 4.4 |
 | **Seiten im Dashboard** | PV, Einsparungen, Regelung, Übergangszeit, Kältekreis, Diagnose einzeln an/aus (Standard: alle; später neu hinzugekommene Seiten sind zuerst eingeschaltet). Arbeitsstatus, Takte & Energie, Fehler und Parameter sind immer dabei. Jederzeit änderbar; nach **OK** lädt die Integration neu, dann die Seite neu laden. **Wichtig:** Wird „Regelung“ bzw. „Übergangszeit“ abgewählt, **schaltet sich die jeweilige Regelung aus** (P09 zurück auf den Grundwert bzw. P60/P45/P114 auf die Normalwerte) – sie läuft nicht unsichtbar weiter. |
 | **Abfrageintervall** | Standard 10 s (Parameter alle 15 min, Energiezähler alle 5 min) |
-| **Netzleistung des Hauses** | *Optional, für die Seite „PV“.* Ein Sensor in **W** (oder kW) mit dem Netzbezug des ganzen Hauses: **+ = Bezug** aus dem Netz, − = Einspeisung. Typisch: Smart Meter (z. B. über P1-/IR-Lesekopf), Shelly 3EM/Pro 3EM („Total Power“), Netz-Sensor des Wechselrichters bzw. Energiezählers (Fronius, SMA, Victron „Grid“ …). Zählt dein Sensor umgekehrt (+ = Einspeisung), vorher einen Template-Sensor mit umgekehrtem Vorzeichen anlegen. Leer = keine PV-Auswertung. |
-| **Akkuleistung** | *Optional, nur mit Hausakku.* Sensor in **W** mit der Lade-/Entladeleistung des Akkus: Standard **+ = Laden, − = Entladen** (wie Victron „Battery power“). Ohne Akku-Sensor wird PV und Akku gemeinsam als „PV“ gezählt. |
+| **Netzleistung des Hauses** | *Optional, für die Seite „PV“.* Ein Sensor in **W** (oder kW) mit dem Netzbezug des ganzen Hauses: **+ = Bezug** aus dem Netz, − = Einspeisung. Typisch: Smart Meter (z. B. über P1-/IR-Lesekopf), Shelly 3EM/Pro 3EM („Total Power“), Netz-Sensor des Wechselrichters bzw. Energiezählers (Fronius, SMA, Victron „Grid“ …). Zählt dein Sensor umgekehrt (+ = Einspeisung), vorher einen Template-Sensor mit umgekehrtem Vorzeichen anlegen. **Mehrere wählbar** (z. B. die drei Phasen eines Zählers, werden addiert). Leer = keine PV-Auswertung. |
+| **Akkuleistung** | *Optional, nur mit Hausakku.* Sensor in **W** mit der Lade-/Entladeleistung des Akkus: Standard **+ = Laden, − = Entladen** (wie Victron „Battery power“). Ohne Akku-Sensor wird PV und Akku gemeinsam als „PV“ gezählt. Mehrere wählbar (addiert). |
+| **PV-Leistung** | *Optional, ab 1.3.6.* Erzeugung der PV-Anlage in W (mehrere Wechselrichter/Strings werden addiert). Ist sie eingetragen, bekommt die WP Netz, Akku und PV **anteilig wie das ganze Haus** (siehe [PV](#pv-woher-kommt-der-strom-der-wärmepumpe-optional)); leer = „Netz zuerst“. |
 | **Eigener Außenfühler** | *Optional.* Temperatursensor im Schatten (z. B. Shelly, Wetterstation). Wird für die **eigene Regelung** (Sonnenkorrektur), die **Übergangszeit** (wählbar) und den **Heizwärmebedarf** statt des WP-Fühlers verwendet – der sitzt oft in der Sonne und misst dann deutlich zu warm. |
 | **Raumfühler für die eigene Regelung** | *Optional.* Ein oder mehrere Raumthermometer, gerechnet wird mit dem **Mittelwert**. Am besten Räume, die typisch für das Haus sind (z. B. Wohnzimmer, Gang) – nicht Bad, Sauna oder einen Raum mit Ofen. |
 | **Wetter mit Stundenprognose** | *Optional.* Wetter-Entität für den **Prognose-Baustein** der eigenen Regelung, das **Vorladen vor Frost** und die Vorhersage auf der Seite „Regelung“. Vorgeschlagen wird **Open-Meteo**, falls vorhanden (für Österreich/Deutschland empfohlen), sonst **Met.no** (`weather.forecast_home`, richtet Home Assistant meist bei der Ersteinrichtung ein). Siehe [Wetterprognose einrichten](#wetterprognose-einrichten). |
@@ -268,10 +279,11 @@ Den Ordner `custom_components/avarma` aus diesem Repository nach `<config>/custo
 | **Strom: rechnen mit** | „Werte der Wärmepumpe“ = Stromzähler der WP, Leistung aus U × I. „Eigener Zähler“ = z. B. **Shelly EM / Pro EM**, ein **geeichter Zähler** über Modbus oder ein Infrarot-Lesekopf (SML/D0). |
 | **Strom: eigener Zähler** | Zählerstand in kWh oder Wh (Gerätetyp *Energie*, steigt immer weiter, z. B. „Total energy“). Pflicht bei „eigener Zähler“. **Mehrere wählbar** (ab 1.3.3): z. B. beim **Shelly 3EM** die drei Phasen A, B, C – sie werden addiert. Hat der Zähler eine Summe aller Phasen (Shelly Pro 3EM „Total energy“), nur diese wählen. |
 | **Strom: eigene Leistung** | *Optional.* Leistung in W oder kW, ebenfalls mehrere wählbar (werden addiert). Ersetzt „Leistung elektrisch“ und damit auch den COP jetzt. Leer = weiterhin U × I der WP. |
-| **Strom: eigene Stromstärke** | *Optional.* Strom in A. Ersetzt „Kompressor Strom“ im Dashboard. |
+| **Strom: eigene Stromstärke** | *Optional.* Strom in A. Ersetzt „Kompressor Strom“ im Dashboard. Ab 1.3.6 mehrere wählbar (z. B. drei Phasen) – sie werden **gemittelt** (Sensor `sensor.wp_strom_eigener_zahler`, Einzelwerte als Attribut). |
 | **Wärme: rechnen mit / Wärmemengenzähler** | Wie beim Strom, für einen **Wärmemengenzähler** (kWh, Wh oder MWh). Optional dazu die **Wärmeleistung** (W/kW) statt Durchfluss × Spreizung der WP. Ohne Wärmeleistung wird Durchfluss × Spreizung laufend am Wärmemengenzähler abgeglichen (ab 2 kWh, Faktor 0,5–1,5), damit kW und kWh zusammenpassen. |
-| **Spannung für U × I** | *Ab 1.3.3.* „Intern von der WP“ (Standard), „eigener Sensor“ (Spannung in V, z. B. vom Shelly oder Zähler; bei 3-phasig die Phasenspannung ≈ 230 V; fällt er aus, gilt wieder die WP) oder „fester Wert“ (z. B. 230 V). Die Leistung rechnet sofort mit der gewählten Spannung. Weil der Abgleich sonst am WP-Zähler alles wieder zurückrechnen würde, werden auch die **kWh der WP** im selben Verhältnis korrigiert (Annahme: die WP zählt mit ihrer eigenen Spannung). Diese Korrektur gilt je Tag fest (Mittel des Vortags bei laufendem Kompressor, 0,8–1,25) und erst ab dem Tag nach dem Umstellen – so springt „Strom heute“ nie zurück. Mit eigenem Stromzähler zählen dessen kWh, die Spannung wirkt dann nur auf die Leistung. |
+| **Spannung für U × I** | *Ab 1.3.3.* „Intern von der WP“ (Standard), „eigener Sensor“ (Spannung in V, z. B. vom Shelly oder Zähler; bei 3-phasig die Phasenspannung ≈ 230 V, ab 1.3.6 mehrere Phasen wählbar und gemittelt; fällt er aus, gilt wieder die WP) oder „fester Wert“ (z. B. 230 V). Die Leistung rechnet sofort mit der gewählten Spannung. Weil der Abgleich sonst am WP-Zähler alles wieder zurückrechnen würde, werden auch die **kWh der WP** im selben Verhältnis korrigiert (Annahme: die WP zählt mit ihrer eigenen Spannung). Diese Korrektur gilt je Tag fest (Mittel des Vortags bei laufendem Kompressor, 0,8–1,25) und erst ab dem Tag nach dem Umstellen – so springt „Strom heute“ nie zurück. Mit eigenem Stromzähler zählen dessen kWh, die Spannung wirkt dann nur auf die Leistung. |
 | **Wärme: Wärmeentzug beim Abtauen gegenrechnen** | *Ab 1.3.5, Standard aus.* Zieht die Wärme, die die WP beim Abtauen aus dem Heizwasser holt, von der Wärme für **COP und JAZ** ab und blendet die Anzeige dazu ein. Siehe [Abtauen in COP und JAZ](#abtauen-in-cop-und-jaz-optional). |
+| *Hinweis* | Bei einer **einphasigen WP** in den Strom- und Spannungsfeldern nur die Phase der WP wählen. Netz, Akku und PV dürfen auch dann mehrere Phasen haben. |
 | **WP-Werte in den Graphen zusätzlich zeigen** | Nur in den Graphen **Energie pro Tag** und **Kompressor 24 h** (Strom in A, Leistung in W) erscheinen dann zum Vergleich auch die Werte der WP. Alle anderen Seiten und Kacheln zeigen nur den gewählten Zähler. |
 
 Mit eigenem Zähler rechnen **alle** Werte damit: Strom/Wärme heute, Woche, Monat, Jahr, COP, JAZ, PV-Anteil, Einsparungen, Tagesstatistik und Heizwärmebedarf. Beim Umstellen übernimmt der Zähler die bisherigen Werte von **heute, Monat und Jahr** der WP und zählt ab dann selbst weiter. Es gibt also keinen Sprung in den Statistiken. Der Tag wechselt zur selben Zeit wie bei der WP (≈ 00:15), damit Wärme und Strom immer zum selben Tag gehören. Für den Vergleich legt die Integration die Sensoren `sensor.wp_strom_heute_wp`, `sensor.wp_leistung_elektrisch_wp` bzw. `sensor.wp_warme_heute_wp`, `sensor.wp_thermische_leistung_wp` an.
@@ -322,8 +334,8 @@ Wer die ältere Version mit `packages/avarma.yaml` nutzt (Stand: Branch [`yaml-p
 | **Takte & Energie** | Leistung jetzt, Starts Tag/Woche/Monat/Jahr/gesamt, Ø Laufzeit, Start/Stopp-Aufzeichnung, Energie, COP, JAZ |
 | **PV** | *optional*: Woher kommt der Strom der WP – PV, Akku, Netz; jetzt, Heute/Woche/Monat/Jahr, je Tag und je Monat (ohne Netz-Sensor nur ein Einrichtungshinweis) |
 | **Einsparungen** | Heizkosten der WP (mit PV: mit/ohne PV und Ersparnis durch PV) und Ersparnis gegenüber Heizöl, Gas, Pellets, Stückholz; Jahresübersicht, **Heizwärmebedarf**, Diagramme je Monat und Jahr, CO₂; Preise und Angaben zum Haus eintragen |
-| **Regelung** | *optional*: eigene Regelung ein/aus, Raum-Soll, max. Verschiebung, was die Regelung gerade macht, Verlauf 48 h mit den gewählten Fühlern |
-| **Kältekreis** | Live-Werte, Ampel mit 8 Kennwerten und Zeit im Bereich, Kältemittel-Füllmenge (Vermutung), Verlauf und genaue Aufzeichnung, aufklappbare Erklärungen |
+| **Regelung** | *optional*: eigene Regelung ein/aus, Raum-Soll, max. Verschiebung, was die Regelung gerade macht, Verlauf 48 h mit den gewählten Fühlern; roter Hinweis, wenn ein Raumfühler ausfällt |
+| **Kältekreis** | Live-Werte, Ampel mit 9 Kennwerten und Zeit im Bereich, Kältemittel-Füllmenge (Hinweis), Füllmenge 24 h, Kältekreis-Analyse (alle Werte übereinander), Verlauf und genaue Aufzeichnung, aufklappbare Erklärungen |
 | **Fehler** | aktive Fehler im Klartext, Fehlerspeicher, **Fehler quittieren**, Protokoll |
 | **Parameter** | → **Benutzer-Parameter** / **Techniker-Parameter**, Nachtmodus, Freigabe |
 | **Diagnose** | alle Rohwerte und Bits |
@@ -344,6 +356,19 @@ Neben jedem Eingabefeld steht in der Spalte **„Werk (Modell)“** der Werkswer
 Die komplette Liste mit Adressen, Bereichen und Erklärungen steht in **[docs/parameter.md](docs/parameter.md)**, alle Register in **[docs/register.md](docs/register.md)**.
 
 <br clear="right">
+
+### Vorlauf-Tacho
+
+*Ab 1.3.6.* Im **Hauptbild** zeigt der rechte Tacho das Soll, auf das die WP gerade regelt – „Soll (Heizkurve)“ (OTC, bei P19 = 1), „Soll (fest, P02)“, „Soll Warmwasser (P04)“ oder „Soll Kühlen (P03)“. Der linke Tacho zeigt TOut mit Farben, die mit diesem Soll mitwandern:
+
+| Farbe | Bereich | heißt |
+|---|---|---|
+| blau | unter Soll − P06 | unter dem Einschaltpunkt |
+| gelb | bis Soll − 3 K | WP heizt auf (nach Start oder Abtauen) |
+| grün | Soll − 3 … + 1 K | im Regelbereich |
+| rot | über Soll + 1 K | über Soll |
+
+Beim Kühlen spiegelbildlich, bei Warmwasser ohne Bewertung. Die Grenzen −3/+1 K stammen aus 14 Tagen einer 9 kW mit Heizkörpern. Sensor: `sensor.wp_vorlauf_soll_wirksam` (Attribute: Ist, Abweichung, Lage, Zonen).
 
 ### Takte (Kompressor-Starts)
 Grundlage ist der **interne Startzähler der Wärmepumpe** (Register 4608). Er zählt also auch Starts, bevor Home Assistant lief. Viele Starts mit kurzer Ø-Laufzeit heißt: Die Anlage taktet. Stellschrauben dafür sind z. B. **P06** (Hysterese), **P46** (Mindestfrequenz) und **P114** (Frequenzreduktion) – oder die Regelung [Übergangszeit](#übergangszeit-optional-technikerzugang-auf-eigene-gefahr).
@@ -373,6 +398,12 @@ Die Integration zählt diesen Entzug ab 1.3.5 **immer** im Hintergrund mit: Durc
 - Neue Sensoren: `sensor.wp_abtau_warme_heute`, `_woche`, `_monat`, `_jahr` (kWh).
 
 Ohne Haken bleibt alles wie bisher. Die Zählung beginnt mit dem Update auf 1.3.5 – Monat und JAZ netto werden deshalb erst mit der Zeit genau. Die Wärme-Sensoren selbst (Wärme heute usw.) bleiben unverändert brutto.
+
+### Heizstab E1/E2
+
+*Ab 1.3.6.* Die WP schaltet die Klemmen **E1** (25/26) bei jeder **Abtauung** – gemeldet wird das in einem eigenen Bit (Register 4355, Bit 12; an einer 9 kW über rund 190 Abtauungen sekundengenau nachgeprüft), nicht im Bit „E-Heizung E1“ des Protokolls. „Ausgang E-Heizung E1“ (Kachel „Heizstab 1“) ist deshalb an, wenn eines der beiden gesetzt ist; `binary_sensor.wp_ausgang_e_heizung_e1_beim_abtauen` zeigt nur das Abtauen.
+
+**Heizstab Strom heute/Monat/Jahr** = Laufzeit × P118 (E1) bzw. P119 (E2), nur wenn **P116 = 1** – genau dann rechnet die WP den Heizstab selbst in ihren Stromzähler ein. Die Integration addiert deshalb nichts doppelt; sie nimmt die Heizstab-Energie nur aus dem Abgleich U × I heraus (sie läuft nicht über den Verdichter). **Ist dein Heizstab abgeklemmt oder abgedreht, P118 auf 0 lassen**, sonst rechnet die WP Strom ein, der nicht fließt. Dazu `sensor.wp_heizstab_e1_laufzeit_heute`. ⚠️ Ob die WP mit P116 = 1 wirklich so einrechnet, ist noch nicht nachgemessen.
 
 ### Leistung jetzt (W) und COP jetzt
 Ein eigenes Register für die Leistung hat die Wärmepumpe nicht. Die Integration rechnet **Netzspannung × Strom** (Register 4381 und 4379) – das ist die Scheinleistung und liegt typisch 10–20 % über dem tatsächlichen Verbrauch. Deshalb wird sie **laufend mit dem Stromzähler der WP abgeglichen** (Faktor als Attribut `faktor` von `sensor.wp_leistung_elektrisch`, bei der getesteten Anlage ≈ 0,88). Der Abgleich startet nach rund 2 kWh Heizbetrieb, bis dahin wird die ungekürzte Scheinleistung angezeigt. **COP jetzt** = Wärmeleistung ÷ elektrische Leistung, nur bei laufendem Kompressor.
@@ -406,7 +437,11 @@ Zum Nachprüfen stehen am Sensor `sensor.wp_leistung_elektrisch` (Entwicklerwerk
 ### PV: Woher kommt der Strom der Wärmepumpe? (optional)
 Voraussetzung: in den Optionen (4.3) die **Netzleistung des Hauses** eintragen, bei einem Hausakku zusätzlich die **Akkuleistung**. Ohne diese Angaben zeigt die Seite „PV“ nur einen Hinweis, was einzutragen ist.
 
-So wird gerechnet: Die WP zählt ihren Strom in 0,1-kWh-Schritten. Jeder Schritt wird mit dem gleichzeitig gemessenen Netzbezug und der Akku-Entladung verglichen. **Netz zuerst** (so viel, wie das Haus in der Zeit bezogen hat), **dann Akku** (so viel, wie der Akku abgegeben hat), **der Rest ist PV**. Laufen gleichzeitig andere Verbraucher, wird der Netzanteil der WP dadurch eher zu hoch angesetzt – die PV-Ersparnis ist also eher vorsichtig gerechnet. Akkuladung aus dem Netz wird nicht erkannt. Beim ersten Eintragen rechnet die Integration rückwirkend ab Jahresbeginn nach, soweit Home Assistant Statistiken der Sensoren hat.
+So wird gerechnet: Die WP zählt ihren Strom in 0,1-kWh-Schritten. Jeder Schritt wird mit dem gleichzeitig gemessenen Netzbezug und der Akku-Entladung verglichen.
+
+**Mit PV-Leistung (ab 1.3.6):** Die WP bekommt Netz, Akku und PV **im selben Verhältnis wie das ganze Haus** (Hausverbrauch = Netz + PV − Akku-Laden). Beispiel: WP 7 kW, Netzbezug 6,9 kW, PV 2,2 kW → etwa 1,7 kW PV und 5,4 kW Netz. Die Karte „Leistung jetzt“ sagt dazu, nach welcher Regel geteilt wird.
+
+**Ohne PV-Leistung:** **Netz zuerst** (so viel, wie das Haus in der Zeit bezogen hat), **dann Akku** (so viel, wie der Akku abgegeben hat), **der Rest ist PV**. Laufen gleichzeitig andere Verbraucher, wird der Netzanteil der WP dadurch eher zu hoch angesetzt – die PV-Ersparnis ist also eher vorsichtig gerechnet. Akkuladung aus dem Netz wird nicht erkannt. Beim ersten Eintragen rechnet die Integration rückwirkend ab Jahresbeginn nach, soweit Home Assistant Statistiken der Sensoren hat.
 
 ![Seite PV](docs/images/ha-pv.jpg)
 
@@ -551,6 +586,17 @@ Links: **„Was die Regelung gerade macht“** (alle Bausteine mit Wert, Ziel-P0
 
 Im Verlauf erscheinen die gewählten Fühler mit ihrem Namen. Den Namen legst du in Home Assistant an der Entität fest (⚙️ → **Name**) – die **Entitäts-ID nicht ändern**, sonst müssen die Fühler in den Optionen neu gewählt werden.
 
+#### Pausen, Fühler-Ausfall und Grundwert
+
+*Ab 1.3.6.* Die Raum-Nachführung lernt nur, solange die WP wirklich heizt:
+
+- **Pause:** WP ausgeschaltet (Ein/Aus), nicht im Heizbetrieb, nicht erreichbar (z. B. stromlos) oder Außentemperatur am WP-Fühler über der **Heizgrenze P135** (Sommerabschaltung – die WP bleibt dann „Ein/Heizen“, heizt aber nicht; die Pause endet, sobald der Kompressor wieder heizt oder es 2 K kälter ist). In der Pause bleibt das Gelernte stehen, P09 wird nicht geschrieben.
+- **Kein Pause-Grund** ist der normale Stillstand zwischen zwei Läufen (Hysterese, voller Puffer) – die Regelung arbeitet dann normal weiter.
+- **Anlauf:** War die WP mindestens 30 min in Pause, lernt die Raum-Nachführung erst 2 h nach dem Wiedereinschalten wieder (der ausgekühlte Raum soll nicht als „deutlich zu kalt“ zählen). Auch das Heizkurven-Lernen (P08) sammelt in Pause und Anlauf keine Punkte.
+- **Raumfühler-Ausfall:** Ein Fühler gilt als ausgefallen, wenn er keinen Zahlenwert liefert oder **4 h** nichts gemeldet hat (auch „hängende“ Fühler, z. B. mit leerer Batterie). Er zählt dann nicht mehr; liefert keiner mehr, friert die Raum-Nachführung ein (P09 bleibt beim Gelernten, Sonne/Prognose/Vorladen arbeiten weiter). Anzeige: roter Hinweis oben auf der Seite „Regelung“, Statuszeile, `binary_sensor.wp_raumfuhler_ausgefallen` und ab 15 min eine HA-Benachrichtigung (bzw. Push, falls eingetragen); Entwarnung, sobald er wieder sendet.
+- **Grundwert wandert mit:** Steht die Raum-Nachführung **3 ganze Tage** im Mittel über +3 K bzw. unter −3 K, wird der Grundwert um diesen Betrag verschoben und die Nachführung zurückgenommen – P09 selbst ändert sich nicht, die Regelung hat aber wieder Spielraum in beide Richtungen (Logbuch-Eintrag, Seite „Regelung“ zeigt „mitgewandert von …“). Ausschalten der Regelung schreibt den mitgewanderten Grundwert zurück.
+- Gespeichert ist alles in Home Assistant (`.storage/avarma.<Eintrags-ID>`), nicht in der WP – stromlos schalten oder eine Sommerpause verlieren nichts. Nur Löschen und neu Hinzufügen der Integration beginnt von vorn.
+
 #### Nachtmodus der Wärmepumpe (ab 1.3.2)
 
 Ist am Display der **Nachtmodus** eingeschaltet (P17), läuft die WP im Fenster P15–P16 (nach der Uhr der WP) leiser. An der getesteten Anlage gemessen: Heizkurven-Soll (OTC) **fest 2 K tiefer**, Kompressor fest bei etwa **46 Hz**, Lüfter etwa 480 statt 630 U/min. Die Integration erkennt das (`binary_sensor.wp_nachtmodus_wirksam`) und regelt nachts nicht dagegen:
@@ -627,7 +673,7 @@ Die Uhr der Wärmepumpe lässt sich **nur direkt am Display** stellen. Über Mod
 
 ### Kältekreis
 
-Die Seite **Kältekreis** zeigt von oben nach unten: aufklappbare **Erklärung** (Zusammenhänge, typische Muster, Namen, Füllmenge), die **Live-Werte** in einer Reihe, **Kältemittel-Füllmenge** und **Kältekreis-Ampel** nebeneinander, den **Verlauf 24 h** und ganz unten die **genaue Aufzeichnung**.
+Die Seite **Kältekreis** zeigt von oben nach unten: aufklappbare **Erklärung** (Zusammenhänge, typische Muster, Namen, Füllmenge), die **Live-Werte** in einer Reihe, **Kältemittel-Füllmenge** und **Kältekreis-Ampel** nebeneinander, darunter die **Füllmenge der letzten 24 h**, den **Verlauf 24 h** mit der **Kältekreis-Analyse** und ganz unten die **genaue Aufzeichnung**.
 
 **Namen:** Die Kürzel stammen vom Display der WP und aus dem Modbus-Protokoll von Hofman; in HA heißen die Sensoren beschreibend. Auf der Seite steht deshalb beides, z. B. „Ts (Sauggas) − TL (Verdampfung)“.
 
@@ -653,6 +699,7 @@ Je Kennwert: Name, Formel, aktueller Wert, **Ampelpunkt** (🟢 im Richtbereich,
 | **Luft → Verdampfung** | Außen − TL | 3 … 10 K | darüber: Verdampfer vereist oder Lüfter fördert zu wenig |
 | **Kondensation → Vorlauf** | TH − TOut | 0 … 6 K | darüber: zu wenig Durchfluss oder verschmutzter Plattenwärmetauscher |
 | **Spreizung Heizwasser** | TOut − TIn | 3 … 7 K | darüber: zu wenig Durchfluss (Filter, Ventile, Luft) |
+| **Vorlauf zum Soll** *(ab 1.3.6)* | TOut − Soll (Heizkurve bzw. P02) | Soll − 3 … + 1 K | darunter: die WP erreicht ihr Soll nicht (Heizkurve zu hoch für die Leistung, viel Abtauen) · darüber: sie schießt über und taktet eher. Warmwasser zählt nicht |
 
 Unter jedem Balken steht, **wie lange der Wert heute im Bereich lag** und wie oft und wie lange er daneben war, z. B. *„Heute 94 % im Bereich (von 14 h 20 min) · unter Soll 22 min (8×, längstens 3 min)“*. Gezählt wird nur im **ruhigen Betrieb** (Kompressor ≥ 15 min an, 10 min nach dem Abtauen, keine Ölrückführung, nicht Kühlen) und am **gleitenden 5-Minuten-Mittel** – das normale Pendeln des Ventils um sein Soll zählt so nicht. Eine Abweichung zählt erst ab 1 Minute als „einmal daneben“.
 
@@ -685,21 +732,46 @@ Die übrigen Richtwerte hängen an keinem Modellparameter. Sie sind Erfahrungswe
 
 In den Foren oft als „Abstand Td zu TH“ diskutiert: Td ist die Temperatur des Heißgases direkt nach dem Verdichter, TH die Kondensationstemperatur aus dem Hochdruck. Die Differenz sagt, wie weit das Gas nach dem Verdichten über seinem Kondensationspunkt liegt. **Zu klein (unter ~6 K, dauerhaft im ruhigen Betrieb):** Das Gas kommt fast „nass“ beim Verdichter an – flüssiges Kältemittel verdünnt das Öl und schadet dem Verdichter auf Dauer; Ursache meist zu weit offenes Ventil oder zu viel Kältemittel. **Zu groß (über ~35 K):** Der Verdichter läuft heiß – Hinweis auf zu wenig Kältemittel oder ein zu weit geschlossenes Ventil. Gemessen an einer 9 kW: im ruhigen Betrieb meist 10–15 K. Kurze Spitzen direkt nach dem Abtauen und beim Anlauf sind normal (der Hochdruck ist dann noch niedrig). Sensor: `sensor.wp_heissgas_uberhitzung`.
 
-#### Kältemittel-Füllmenge (Vermutung)
+#### Kältemittel-Füllmenge (Hinweis)
 
-Die Füllmenge lässt sich ohne Waage nicht messen, zeigt sich aber im **Zusammenspiel** mehrerer Werte – einzeln sagt keiner viel, weil das Expansionsventil die Überhitzung laufend nachregelt. Bewertet wird der **Median der letzten 2 Stunden ruhigen Betriebs** (eine Probe je Minute, bis 120 Proben, verfallen nach 2 Tagen; erste Bewertung nach 30 Proben).
+> ⚠️ **Nur ein Hinweis, keine Diagnose.** Gerechnet wird ausschließlich mit den Fühlern der Wärmepumpe. Ist einer defekt oder misst falsch, stimmt auch die Einschätzung nicht. Die Grenzen sind Erfahrungswerte, bisher vor allem an einer 9 kW geprüft. **Nie nur wegen dieser Anzeige Kältemittel ablassen oder nachfüllen** – sicher sagt es nur ein Fachbetrieb mit Manometer und Waage, und am Kältekreis (R290, brennbar!) arbeiten darf nur er.
 
-| Zeichen für **zu viel** Kältemittel | Zeichen für **zu wenig** Kältemittel |
+Die Füllmenge lässt sich ohne Waage nicht messen, zeigt sich aber im **Zusammenspiel von Unterkühlung und Überhitzung** – so liest es auch ein Kältetechniker:
+
+| Unterkühlung (TH − Ty) | Überhitzung (Ts − TL zum Soll) | Hinweis |
+|---|---|---|
+| **hoch** | normal oder niedrig | **zu viel** Kältemittel – Flüssigkeit staut sich im Verflüssiger |
+| **niedrig** | **hoch** (Ventil nicht am Anschlag) | **zu wenig** Kältemittel |
+| **hoch** | **hoch**, Ventil auf der Mindestöffnung | **Ventil drosselt** – das Kältemittel staut sich vor dem Ventil (Ventil, Filter, Engstelle), **keine** Frage der Füllmenge |
+
+Einschätzung (Sensor `sensor.wp_kaltemittel_fullmenge_vermutung`): **unauffällig**, **Tendenz: eher zu viel / eher zu wenig**, **Verdacht: zu viel / zu wenig Kältemittel** oder **zu wenig Daten**. Gerechnet wird mit dem **Median** im ruhigen Betrieb (Kompressor ≥ 15 min an, 10 min nach Abtauen/Ölrückführung, Frequenz seit 10 min höchstens ± 4 Hz). Die Karte zeigt darunter die **Einzelzeichen** zum Nachvollziehen:
+
+| Zeichen für **zu viel** | Zeichen für **zu wenig** |
 |---|---|
-| Unterkühlung > 10 K | Unterkühlung < 2 K |
-| Heißgas-Überhitzung < 6 K | Heißgas-Überhitzung > 35 K |
-| Überhitzung mehr als 1,5 K unter Soll | Überhitzung mehr als 4 K über Soll |
-| Kondensation über Vorlauf > 6 K (bei Spreizung ≤ 7 K) | Expansionsventil > 50 % der Zeit fast ganz offen (> 420 von 480) |
-| Expansionsventil > 50 % der Zeit am Anschlag zu (P64) und Überhitzung nicht über Soll | |
+| Unterkühlung > 10 K *(nur bei Überhitzung ≤ Soll + 1 K)* | Unterkühlung < 2 K |
+| Heißgas-Überhitzung < 6 K *(dto.)* | Heißgas-Überhitzung > 35 K |
+| Überhitzung mehr als 1,5 K unter Soll | Überhitzung mehr als 4 K über Soll, Ventil nicht am Anschlag |
+| Kondensation über Vorlauf > 6 K bei Spreizung ≤ 7 K *(dto.)* | Expansionsventil > 50 % der Zeit fast ganz offen |
+| Expansionsventil > 50 % am Anschlag zu (P64), Überhitzung nicht über Soll | |
 
-Ergebnis (Sensor `sensor.wp_kaltemittel_fullmenge_vermutung`): **unauffällig**, **Tendenz: eher zu viel/zu wenig** (2 Zeichen), **Verdacht: zu viel/zu wenig Kältemittel** (ab 3 Zeichen), **widersprüchlich** (Zeichen in beide Richtungen) oder **zu wenig Daten**. Zusätzlich weist die Karte darauf hin, wenn das Ventil eine Stunde lang praktisch stillsteht, obwohl die Überhitzung deutlich vom Soll abweicht („regelt die EEV noch?“), oder wenn die Regelart **P32** nicht auf Sauggas-Überhitzung (3) steht. Alle Werte und Kriterien stehen in den Attributen.
+Mit **TH** markiert sind die drei Werte, die aus TH (aus dem Hochdruck Pd) gerechnet werden – sie bewegen sich immer gemeinsam. Ventil-Proben der 30 min vor einem Abtauen zählen nicht (der Verdampfer ist dann vereist, das Ventil fährt oft von selbst zu).
 
-> ⚠️ **Nur eine Vermutung** aus Temperaturen und Ventilstellung – kein Ersatz für Manometer und Waage. Bei „Tendenz“ ein paar Tage beobachten; bleibt über mehrere Tage ein „Verdacht“, Werte festhalten (Screenshot der Karte und der Ampel) und mit dem Fachbetrieb sprechen. Arbeiten am Kältekreis (R290, brennbar!) nur durch zertifizierte Fachbetriebe. Rückmeldungen mit Werten anderer Anlagen helfen, die Grenzen zu verbessern – besonders von 3T-Modellen.
+**Füllmenge 24 h** (Karte darunter): groß die Einschätzung der letzten ~2 h mit Skala, darunter **ein Kästchen je Stunde** (grün ✓ unauffällig, gelb/rot ↑ Tendenz/Verdacht zu viel, blau ↓ zu wenig, grau = in dieser Stunde nicht bewertbar, mit Grund). Gerechnet wird je Stunde mit dem Median der letzten 30 min, damit das Pendeln des Ventils nicht mitzählt. Stunde antippen → **Details** mit den Einzelwerten, Zoom und den Gründen für nicht bewertete Zeiten.
+
+**Ventil pendelt / drosselt:** Reißt das Expansionsventil in 75 min mindestens 4× um ≥ 30 Schritte auf (im Median alle 6–30 min, jeweils von der Mindestöffnung aus), steht „Ventil pendelt“ als Hinweis in Karte und Analyse: Unterkühlung und Überhitzung schwanken dann im selben Takt, ohne dass es an der Füllmenge liegt. Ursache ist die Regelung des Ventils (Sauggas-Überhitzung P89/P90) oder ein träger Sauggas-Fühler. An der getesteten 9 kW: alle ~14 min zwischen 90 (P64) und ~140 Schritten, ausgelöst vor allem durch Frequenzwechsel. **Regelparameter nur mit Bedacht und einzeln ändern** (Technikerzugang).
+
+#### Kältekreis-Analyse
+
+*Ab 1.3.6.* Alle Rohwerte in **einem** Diagramm: TH, Ty, Td, TOut, Ts, TL (°C, linke Achse) und Pd, Ps, Kompressor-Hz, EEV (% vom Maximum, rechte Achse, gestrichelt). Darüber vier lückenlose Zeilen:
+
+| Zeile | Zustände |
+|---|---|
+| **Betrieb** | ruhiger Lauf · Frequenzwechsel · Anlauf (15 min) · Abtauen · nach Abtauen (10 min) · Ölrückführung · Warmwasser · Kühlen · WP aus |
+| **Füllmenge** | unauffällig · Tendenz/Verdacht zu viel/zu wenig · leer = nicht bewertet |
+| **Ventil** | regelt ruhig · auf Mindestöffnung · pendelt; jeder weiße Strich = Aufreißen um ≥ 30 Schritte |
+| **Extras** | Nachtmodus wirksam · Heizstab E1 an |
+
+Bedienung: 6/12/24 h, **Zoom-Leiste** (ziehen = verschieben, Griffe = Bereich), **Doppelklick = 1 Stunde** (nochmal = alles), Abschnitt antippen = dorthin zoomen, Linien antippen = ein-/ausblenden. Das Kästchen beim Darüberfahren zeigt alle Zustände und Werte zur Uhrzeit, darunter steht die Summe je Zustand.
 
 #### Genaue Aufzeichnung
 
@@ -708,7 +780,7 @@ Ganz unten auf der Seite:
 - **Zeit im Richtbereich je Tag:** Tabelle mit dem Anteil im Richtbereich je Kennwert (🟢 ≥ 90 %, 🟡 ≥ 70 %, 🔴 darunter), heute und 13 Tage sichtbar, ältere bis 30 Tage aufklappbar. Auffällig ist nicht ein einzelner gelber Tag, sondern ein Kennwert, der **über mehrere Tage** gelb/rot bleibt oder **langsam schlechter** wird (z. B. schleichender Kältemittelverlust, verschmutzter Filter). Sensor `sensor.wp_uberhitzung_im_richtbereich_heute` (Zustand: Überhitzung in %; Attribute `heute`, `verlauf`, `zuletzt` mit allen Kennwerten, Minuten darunter/darüber, Anzahl und längster Abweichung).
 - **Überhitzung und Unterkühlung 48 h** mit jedem Messwert, dazu Überhitzungs-Soll und Heißgas-Überhitzung.
 - **Tageswerte 30 Tage** (min/Mittel/max) für Überhitzung und Unterkühlung – das Minimum enthält Abtauen und Anlauf, aussagekräftig sind Mittel und Maximum.
-- **Stundenmittel 7 Tage** und der **Verlauf der Füllmengen-Vermutung** über 30 Tage.
+- **Stundenmittel 7 Tage** und der **Verlauf der Füllmengen-Einschätzung** über 30 Tage.
 
 ### Unterschiede zwischen den Modellen
 
@@ -754,7 +826,8 @@ Für eigene Auswertungen: `sensor.wp_heizkosten_wp_jahr` trägt die Monats- und 
 - **3-phasige Modelle (Stand 1.3.3, unbestätigt):** Dass U × I × 3 die echte Leistung ergibt, stützen eine Forenmeldung (2866 W angezeigt, ≈ 8000 W gemessen) und die Stromgrenzen P42–P44 – bestätigt mit einem echten Zähler ist es noch nicht. Ob die WP ihre kWh über eine oder alle Phasen zählt, prüft die Integration selbst (`zaehler_verhaeltnis`).
 - **Spannung der WP:** Manche Anlagen melden in 4381 deutlich zu wenig Spannung. Mit „Spannung: eigener Sensor / fester Wert“ korrigiert die Integration Leistung und kWh. Annahme dabei: Die WP zählt ihre kWh mit der eigenen Spannung – unbestätigt.
 - **Durchfluss ab 16 kW:** Werkseitig ist dort ein anderes Durchflussmesser-Modell eingestellt (P26 = 3). Ob sich damit die Einheit von Register 4368 ändert (und die Wärmeleistung aus Durchfluss × Spreizung), ist unbekannt. Prüfen: Durchfluss in HA mit dem Display vergleichen.
-- **Kältekreis-Richtwerte und Füllmengen-Vermutung (ab 1.3.5):** Erfahrungswerte, an einer 9 kW über 10 Tage geprüft; für andere Modelle (besonders 3T mit 0,5 K Überhitzungs-Soll) noch nicht bestätigt.
+- **Kältekreis-Richtwerte und Füllmengen-Hinweis (ab 1.3.5, überarbeitet 1.3.6):** Erfahrungswerte, an einer 9 kW geprüft und an einem bestätigten Fall von Überfüllung (Forum: Kältemittel abgelassen, danach unauffällig); „zu wenig“ ist noch an keiner echten Anlage bestätigt, andere Modelle (besonders 3T mit 0,5 K Überhitzungs-Soll) ebenfalls nicht. Rückmeldungen mit vom Fachbetrieb gemessener Füllmenge helfen sehr.
+- **Heizstab E1 beim Abtauen (Bit 12) und Heizstab-Strom (ab 1.3.6):** an einer 9 kW nachgeprüft; ob die WP mit P116 = 1 die Heizstab-Energie wirklich in ihren Stromzähler einrechnet, ist nicht nachgemessen.
 - **Abtau-Entzug:** gerechnet aus Durchfluss × Spreizung der WP (wie die Wärmeleistung). Bei Modellen mit anderem Durchflussmesser (ab 16 kW, P26 = 3) gilt dieselbe Unsicherheit wie beim Durchfluss.
 - **Adress-Falle:** Die Hofman-Liste hat zwei Spalten. Immer **„Decimal“** verwenden, nicht „Decimal+1“.
 - Parameter-Register **nicht im Dauertakt schreiben**. Ob jeder Schreibvorgang ins EEPROM geht, ist unbekannt. Die Integration zählt deshalb jeden Schreibvorgang (`sensor.wp_schreibvorgange_heute` / `_gesamt`, Aufteilung je Parameter und Herkunft: Regelung, Übergangszeit, Hand, Uhr; Karte auf der Seite „Diagnose“). Mit eigener Regelung sind es typisch 10–25 am Tag, fast nur P09.

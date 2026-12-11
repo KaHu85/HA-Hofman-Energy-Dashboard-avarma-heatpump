@@ -44,9 +44,10 @@
           "scan_interval": "Abfrageintervall (Sekunden)",
           "dashboard": "Dashboard „Wärmepumpe“ bereitstellen (wird mit der Integration automatisch aktualisiert)",
           "pages": "Seiten im Dashboard „Wärmepumpe“ (Arbeitsstatus, Takte & Energie, Fehler und Parameter sind immer dabei)",
-          "grid_sensor": "Netzleistung des Hauses (W, + = Bezug) – für den PV/Akku-Anteil am WP-Strom, leer = aus",
-          "battery_sensor": "Akkuleistung (W, + = Laden, − = Entladen, wie Victron) – trennt Akku- und PV-Anteil am WP-Strom, leer = PV/Akku gemeinsam",
+          "grid_sensor": "Netzleistung des Hauses (W, + = Bezug; mehrere, z. B. drei Phasen, werden addiert) – für den PV/Akku-Anteil am WP-Strom, leer = aus",
+          "battery_sensor": "Akkuleistung (W, + = Laden, − = Entladen, wie Victron; mehrere werden addiert) – trennt Akku- und PV-Anteil am WP-Strom, leer = PV/Akku gemeinsam",
           "battery_invert": "Akku-Sensor zählt umgekehrt (+ = Entladen, z. B. manche Hybrid-Wechselrichter)",
+          "pv_sensor": "PV-Leistung (W, optional; mehrere, z. B. Wechselrichter oder Strings, werden addiert) – dann bekommt die WP Netz, Akku und PV anteilig wie das ganze Haus, leer = Netz zuerst",
           "outdoor_sensor": "Eigener Außenfühler (optional) – statt des WP-Fühlers für eigene Regelung und Heizwärmebedarf",
           "room_sensors": "Raumfühler für die eigene Regelung (einer oder mehrere, gerechnet wird mit dem Mittelwert)",
           "weather_entity": "Wetter mit Stundenprognose (optional) – für den Prognose-Baustein der Regelung und das Vorladen vor Frost"
@@ -57,15 +58,15 @@
             "description": "Ohne eigene Zähler rechnet die Integration mit den Werten der Wärmepumpe (Stromzähler der WP, Wärme aus Durchfluss × Spreizung). Mit einem eigenen Zähler (z. B. Shelly EM, geeichter Zähler über Modbus oder Infrarot-Lesekopf, Wärmemengenzähler) rechnen alle Seiten, COP, JAZ, PV-Anteil und Einsparungen mit diesem. Beim Umstellen übernimmt er die bisherigen Werte von heute, Monat und Jahr der WP und zählt ab dann selbst weiter. Die Spannung für U × I kann statt des (oft zu niedrigen) internen Werts der WP von einem eigenen Sensor oder als fester Wert kommen; die kWh der WP werden dann ab dem nächsten Tag im selben Verhältnis korrigiert.",
             "data": {
               "strom_quelle": "Strom: rechnen mit",
-              "strom_zaehler": "Strom: eigener Zähler (Zählerstand in kWh oder Wh; mehrere werden addiert, z. B. die drei Phasen eines Shelly 3EM)",
-              "strom_leistung": "Strom: eigene Leistung (W, optional – mehrere werden addiert; sonst U × I der WP)",
-              "strom_ampere": "Strom: eigene Stromstärke (A, optional – ersetzt „Kompressor Strom“ im Dashboard)",
+              "strom_zaehler": "Strom: eigener Zähler (Zählerstand in kWh oder Wh; mehrere werden addiert, z. B. die drei Phasen eines Shelly 3EM – bei einphasiger WP nur die Phase der WP)",
+              "strom_leistung": "Strom: eigene Leistung (W, optional – mehrere werden addiert, bei einphasiger WP nur die Phase der WP; sonst U × I der WP)",
+              "strom_ampere": "Strom: eigene Stromstärke (A, optional; mehrere, z. B. drei Phasen, werden gemittelt – bei einphasiger WP nur die Phase der WP; ersetzt „Kompressor Strom“ im Dashboard)",
               "waerme_quelle": "Wärme: rechnen mit",
               "waerme_zaehler": "Wärme: Wärmemengenzähler (Zählerstand in kWh, Wh oder MWh)",
               "waerme_leistung": "Wärme: Wärmeleistung des Zählers (W/kW, optional – sonst Durchfluss × Spreizung der WP)",
               "wp_vergleich": "In den Graphen (Energie pro Tag, Leistung, Strom) zusätzlich die Werte der WP zeigen",
               "spannung_quelle": "Spannung für U × I",
-              "spannung_sensor": "Spannung: eigener Sensor (V, z. B. Shelly oder Zähler; bei 3-phasig die Phasenspannung ≈ 230 V)",
+              "spannung_sensor": "Spannung: eigener Sensor (V, z. B. Shelly oder Zähler; bei 3-phasig die Phasenspannung ≈ 230 V, mehrere Phasen werden gemittelt – bei einphasiger WP nur die Phase der WP)",
               "spannung_wert": "Spannung: fester Wert (V)",
               "abtau_abziehen": "Wärme: Wärmeentzug beim Abtauen gegenrechnen (ehrlicher COP/JAZ) – beim Abtauen holt sich die WP Wärme aus dem Heizwasser, die sie danach wieder nachheizen muss. Der Wärmezähler der WP (und die meisten Wärmemengenzähler) zählen nur vorwärts. Mit Haken wird dieser Entzug (Durchfluss × Spreizung, wenn negativ) von der Wärme für COP und JAZ abgezogen und auf „Takte & Energie“ angezeigt"
             }
