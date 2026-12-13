@@ -21,8 +21,24 @@ CONF_ROOM_SENSORS = "room_sensors"  # Raumfühler für die eigene Regelung (Mitt
 CONF_WEATHER = "weather_entity"  # Wetter mit Stundenprognose (Vorladen vor Frost)
 CONF_MODELL = "modell"  # Modell der WP (Werkseinstellungen in der Parameter-Spalte „Werk“)
 CONF_PAGES = "pages"  # wählbare Seiten im Dashboard (Pfad der Ansicht → Name)
-PAGES = {"pv": "PV", "einsparungen": "Einsparungen", "regelung": "Regelung", "uebergang": "Übergangszeit", "kaeltekreis": "Kältekreis",
+PAGES = {"regelung": "Regelung", "uebergang": "Übergangszeit", "pv": "PV", "einsparungen": "Einsparungen",
+         "zeitprogramm": "Zeitprogramm", "warmwasser": "Warmwasser (nur mit Speicher, P63 = 1)", "kaeltekreis": "Kältekreis",
          "diagnose": "Diagnose"}
+CONF_REIHENFOLGE = "reihenfolge"  # Reihenfolge der Reiter (Arbeitsstatus bleibt immer vorn)
+REIHENFOLGE = {"takte": "Takte & Energie", "regelung": "Regelung", "uebergang": "Übergangszeit", "pv": "PV",
+               "einsparungen": "Einsparungen", "zeitprogramm": "Zeitprogramm", "warmwasser": "Warmwasser", "kaeltekreis": "Kältekreis",
+               "parameter": "Parameter", "diagnose": "Diagnose", "fehler": "Fehler"}
+
+
+def reihenfolge_voll(liste: list[str] | None) -> list[str]:
+    """Gewählte Reihenfolge, ergänzt um nicht genannte Seiten (hinter ihrem Vorgänger aus der Standard-Reihenfolge)."""
+    std = list(REIHENFOLGE)
+    order = [k for k in dict.fromkeys(liste or []) if k in REIHENFOLGE] or list(std)
+    for i, k in enumerate(std):
+        if k not in order:
+            vor = next((std[j] for j in range(i - 1, -1, -1) if std[j] in order), None)
+            order.insert(order.index(vor) + 1 if vor else 0, k)
+    return order
 CONF_PAGES_KNOWN = "pages_known"  # Seiten, die es beim Speichern der Optionen gab – später neue Seiten sind zunächst sichtbar
 PAGES_V1 = ["pv", "einsparungen", "regelung", "kaeltekreis", "diagnose"]  # Seiten vor CONF_PAGES_KNOWN
 

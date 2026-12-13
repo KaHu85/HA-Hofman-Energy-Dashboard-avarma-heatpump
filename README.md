@@ -23,6 +23,12 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 
 > 🤖 **Komplett mit [Claude](https://claude.ai) (Anthropic) erstellt.** Registeranalyse, Home-Assistant-Integration, Dashboard, Display-Nachbau, Parameterliste und diese Anleitung sind im Dialog mit Claude entstanden. Getestet und abgeglichen an der echten Anlage.
 
+### Neu in 1.3.8
+
+- **Reihenfolge der Reiter selbst festlegen:** neues Feld **„Reihenfolge der Reiter“** in den Optionen. Zum Verschieben eine Seite mit × entfernen und neu hinzufügen, sie kommt dann ans Ende. Arbeitsstatus bleibt immer vorn.
+- **Neue Standard-Reihenfolge:** Arbeitsstatus, Takte & Energie, Regelung, Übergangszeit, PV, Einsparungen, Zeitprogramm, Warmwasser, Kältekreis, Parameter, Diagnose, Fehler. Wer schon eine eigene Reihenfolge gespeichert hat, behält sie.
+- **Zeitprogramm und Warmwasser abwählbar** unter „Seiten im Dashboard“. Die Knöpfe auf der Startseite verschwinden dann mit. Wird das Zeitprogramm abgewählt, **schaltet es sich aus** (wie die Regelung) und läuft nicht unsichtbar weiter.
+
 ### Neu in 1.3.7
 
 - **Zeitprogramm (Schaltuhr):** neuer Reiter mit Knopf auf der Startseite. Zu festen Uhrzeiten und Wochentagen schaltet Home Assistant die Betriebsart (**Heizen**, **Heizen + Warmwasser**, **Warmwasser**) oder die Wärmepumpe **aus/ein**. Das ersetzt die Zeitsteuerung am Display, die beim Umschalten hängen bleiben kann. Siehe [Zeitprogramm](#zeitprogramm).
@@ -107,7 +113,7 @@ Alle neuen Regelungen sind nach dem Update **aus** und müssen bewusst eingescha
 
 ### Dashboard nach deinen Wünschen
 Welche Seiten das Dashboard zeigt, entscheidest du selbst – **jederzeit**, nicht nur bei der Installation:
-**Einstellungen → Geräte & Dienste → Avarma Wärmepumpe → ⚙️ Konfigurieren → „Seiten im Dashboard“**. Häkchen setzen oder entfernen, **OK** – fertig (danach die Seite neu laden).
+**Einstellungen → Geräte & Dienste → Avarma Wärmepumpe → ⚙️ Konfigurieren → „Seiten im Dashboard“**. Häkchen setzen oder entfernen, **OK** – fertig (danach die Seite neu laden). Die Reihenfolge der Reiter stellst du im Feld **„Reihenfolge der Reiter“** darunter ein.
 **PV**, **Einsparungen**, **Regelung**, **Übergangszeit**, **Kältekreis** und **Diagnose** sind wählbar; Arbeitsstatus, Takte & Energie, Fehler und Parameter sind immer dabei. Abgewählte Seiten verschwinden nur aus dem Dashboard, die Funktionen dahinter laufen weiter.
 
 | Seiten wählen | PV (optional) | Einsparungen (optional) |
@@ -278,7 +284,8 @@ Den Ordner `custom_components/avarma` aus diesem Repository nach `<config>/custo
 | **Push-Benachrichtigung an** | z. B. `notify.mobile_app_mein_iphone` für Störungen und den R290-Alarm. Den Namen findest du unter Entwicklerwerkzeuge → Aktionen → „notify.“. |
 | **Uhr täglich stellen** | stellt bzw. prüft die Uhr der Wärmepumpe täglich um 03:17 und beim Start (Hinweis, falls sie am Display gestellt werden muss) |
 | **Dashboard bereitstellen** | legt das Dashboard „Wärmepumpe“ an (Standard: ein), siehe 4.4 |
-| **Seiten im Dashboard** | PV, Einsparungen, Regelung, Übergangszeit, Kältekreis, Diagnose einzeln an/aus (Standard: alle; später neu hinzugekommene Seiten sind zuerst eingeschaltet). Arbeitsstatus, Takte & Energie, Fehler und Parameter sind immer dabei. Jederzeit änderbar; nach **OK** lädt die Integration neu, dann die Seite neu laden. **Wichtig:** Wird „Regelung“ bzw. „Übergangszeit“ abgewählt, **schaltet sich die jeweilige Regelung aus** (P09 zurück auf den Grundwert bzw. P60/P45/P114 auf die Normalwerte) – sie läuft nicht unsichtbar weiter. |
+| **Seiten im Dashboard** | Regelung, Übergangszeit, PV, Einsparungen, Zeitprogramm, Warmwasser (nur mit P63 = 1), Kältekreis, Diagnose einzeln an/aus (Standard: alle; später neu hinzugekommene Seiten sind zuerst eingeschaltet). Arbeitsstatus, Takte & Energie, Fehler und Parameter sind immer dabei. Jederzeit änderbar; nach **OK** lädt die Integration neu, dann die Seite neu laden. **Wichtig:** Wird „Regelung“ bzw. „Übergangszeit“ abgewählt, **schaltet sich die jeweilige Regelung aus** (P09 zurück auf den Grundwert bzw. P60/P45/P114 auf die Normalwerte); wird „Zeitprogramm“ abgewählt, schaltet sich das Zeitprogramm aus. Nichts läuft unsichtbar weiter. |
+| **Reihenfolge der Reiter** | Reihenfolge der Seiten im Dashboard (Arbeitsstatus bleibt vorn). Zum Verschieben eine Seite mit × entfernen und neu hinzufügen, sie kommt dann ans Ende. Nicht genannte Seiten stehen hinter ihrem Vorgänger aus der Standard-Reihenfolge. |
 | **Abfrageintervall** | Standard 10 s (Parameter alle 15 min, Energiezähler alle 5 min) |
 | **Netzleistung des Hauses** | *Optional, für die Seite „PV“.* Ein Sensor in **W** (oder kW) mit dem Netzbezug des ganzen Hauses: **+ = Bezug** aus dem Netz, − = Einspeisung. Typisch: Smart Meter (z. B. über P1-/IR-Lesekopf), Shelly 3EM/Pro 3EM („Total Power“), Netz-Sensor des Wechselrichters bzw. Energiezählers (Fronius, SMA, Victron „Grid“ …). Zählt dein Sensor umgekehrt (+ = Einspeisung), vorher einen Template-Sensor mit umgekehrtem Vorzeichen anlegen. **Mehrere wählbar** (z. B. die drei Phasen eines Zählers, werden addiert). Leer = keine PV-Auswertung. |
 | **Akkuleistung** | *Optional, nur mit Hausakku.* Sensor in **W** mit der Lade-/Entladeleistung des Akkus: Standard **+ = Laden, − = Entladen** (wie Victron „Battery power“). Ohne Akku-Sensor wird PV und Akku gemeinsam als „PV“ gezählt. Mehrere wählbar (addiert). |

@@ -1606,6 +1606,14 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         jetzt = time.time()
         bis = zp.get("bis") or jetzt
         zp["bis"] = jetzt
+        if zp.get("aktiv") and self.seite_aus("zeitprogramm"):  # wie bei der Regelung: abgewählt = schaltet nicht
+            zp["aktiv"] = False
+            zp.pop("warte", None)
+            self._zp_log("Zeitprogramm ausgeschaltet (Seite in den Optionen abgewählt)")
+            logbook.async_log_entry(self.hass, "Wärmepumpe", "Zeitprogramm ausgeschaltet (Seite „Zeitprogramm“ in den Optionen abgewählt)", DOMAIN)
+            self._store.async_delay_save(lambda: self.acc, 5)
+            self.async_update_listeners()
+            return
         if not zp.get("aktiv") or jetzt - bis > 3600:  # nach langer Pause nicht alles nachspielen (das macht das Nachholen)
             zp.pop("warte", None) if not zp.get("aktiv") else None
             return

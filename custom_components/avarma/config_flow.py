@@ -19,7 +19,10 @@ from .const import (
     CONF_AUSSEN_ANZEIGE,
     CONF_PAGES,
     CONF_PAGES_KNOWN,
+    CONF_REIHENFOLGE,
     PAGES_V1,
+    REIHENFOLGE,
+    reihenfolge_voll,
     CONF_ROOM_SENSORS,
     CONF_WEATHER,
     PAGES,
@@ -148,6 +151,9 @@ class AvarmaOptionsFlow(OptionsFlow):
             vol.Required(CONF_PAGES, default=pages): selector.SelectSelector(
                 selector.SelectSelectorConfig(options=[{"value": k, "label": v} for k, v in PAGES.items()],
                                               multiple=True, mode=selector.SelectSelectorMode.LIST)),
+            vol.Optional(CONF_REIHENFOLGE, default=reihenfolge_voll(o.get(CONF_REIHENFOLGE))): selector.SelectSelector(
+                selector.SelectSelectorConfig(options=[{"value": k, "label": v} for k, v in REIHENFOLGE.items()],
+                                              multiple=True, mode=selector.SelectSelectorMode.DROPDOWN)),
             vol.Required(CONF_SCAN_INTERVAL, default=o.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN)):
                 vol.All(vol.Coerce(int), vol.Range(5, 120)),
             vol.Optional(CONF_GRID_SENSOR, description={"suggested_value": _liste(o.get(CONF_GRID_SENSOR))}): LEISTUNG_N,

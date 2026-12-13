@@ -2483,7 +2483,7 @@ class AvarmaWarmwasser extends HTMLElement {
           <div class="fu">${a.frei_ab ? `Warmwasser laut Zeitprogramm ab ${a.frei_ab}` : "Warmwasser erlaubt, wann die WP es braucht"}</div></div>
       </div>
       ${plan ? `<div class="ue">Zeitprogramm</div><ul class="plan">${plan}</ul>` : ""}
-      <button class="zp"><ha-icon icon="mdi:calendar-clock"></ha-icon>${plan ? "Zeitprogramm bearbeiten" : "Warmwasser-Zeiten festlegen (Zeitprogramm)"} →</button>
+      ${this._c.zeitprogramm_pfad ? `<button class="zp"><ha-icon icon="mdi:calendar-clock"></ha-icon>${plan ? "Zeitprogramm bearbeiten" : "Warmwasser-Zeiten festlegen (Zeitprogramm)"} →</button>` : ""}
       <details><summary>Wie die Wärmepumpe Warmwasser macht</summary><div class="in">
         <p>Fällt der Speicher unter <b>Soll − Hysterese</b> (P04 − P07), stellt die WP das <b>3-Wege-Ventil G1</b> auf den Speicher und heizt das Wasser über die Heizschlange bis zum <b>Soll P04</b>. Danach schaltet sie zurück auf die Heizung. Der Kompressor schafft höchstens P35 (Techniker); darüber hilft – falls vorhanden – der <b>Heizstab E1</b>, unter der Außentemperatur P23 auch schon früher.</p>
         <p><b>Legionellenschaltung:</b> alle P10 Tage zur Stunde P11 heizt sie den Speicher auf P13 und hält das P12 Minuten (P14: 0 automatisch, 1 manuell, 2 aus). Sie sollte in eine Zeit fallen, in der Warmwasser erlaubt ist – sonst warnt diese Seite.</p>
@@ -2519,7 +2519,8 @@ class AvarmaWarmwasser extends HTMLElement {
         details{margin-top:12px}summary{cursor:pointer;font-weight:500}.in{font-size:13px;color:var(--secondary-text-color)}
       </style></ha-card>`;
 
-    this._root().querySelector(".zp").onclick = () => {
+    const zp = this._root().querySelector(".zp");
+    if (zp) zp.onclick = () => {
       history.pushState(null, "", this._c.zeitprogramm_pfad);
       window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
     };

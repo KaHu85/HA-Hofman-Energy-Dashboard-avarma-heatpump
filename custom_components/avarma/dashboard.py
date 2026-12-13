@@ -76,6 +76,35 @@ def _ww(node, an: bool):
     return {k: _ww(v, an) for k, v in node.items()}
 
 
+def _ohne_links(node, pfade: set[str]):
+    """Knöpfe, die auf eine ausgeblendete Seite führen, entfernen; die Warmwasser-Karte verliert dann ihren
+    Knopf zum Zeitprogramm."""
+    if isinstance(node, list):
+        return [x for x in (_ohne_links(n, pfade) for n in node) if x is not None]
+    if not isinstance(node, dict):
+        return node
+    if (node.get("tap_action") or {}).get("navigation_path") in pfade:
+        return None
+    if node.get("type") == "custom:avarma-warmwasser" and "/waermepumpe/zeitprogramm" in pfade:
+        node = dict(node, zeitprogramm_pfad="")
+    return {k: _ohne_links(v, pfade) for k, v in node.items()}
+
+
+def _ordnen(views: list, reihenfolge: list[str] | None) -> list:
+    """Reiter in der gewählten Reihenfolge; Arbeitsstatus bleibt vorn, nicht genannte Seiten behalten ihren
+    Platz hinter ihrem Vorgänger aus der Standard-Reihenfolge, Unterseiten bleiben, wo sie sind."""
+    from .const import reihenfolge_voll
+
+    order = reihenfolge_voll(reihenfolge)  # ohne eigene Wahl: Standard-Reihenfolge
+    rang = {k: i for i, k in enumerate(order)}
+    slots = [i for i, v in enumerate(views) if v.get("path") in rang]
+    beweglich = sorted((views[i] for i in slots), key=lambda v: rang[v["path"]])
+    out = list(views)
+    for i, v in zip(slots, beweglich):
+        out[i] = v
+    return out
+
+
 def _abtau(node, an: bool):
     """Karten mit `avarma_wenn: abtau` nur mit Option „Wärmeentzug beim Abtauen gegenrechnen“; `avarma_abtau_ersatz`
     ersetzt eine Karte dann (geteilte COP-Kachel netto | brutto), `avarma_name_abtau` benennt sie um.
@@ -214,7 +243,7 @@ def kurznamen(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
 def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str] | None = None,
                    wetter: str | None = None, namen: dict[str, str] | None = None, mess: dict | None = None,
                    aussen_eigen: bool = True, abtau: bool = False, aussen_start: bool = False,
-                   ww: bool = True) -> str:
+                   ww: bool = True, reihenfolge: list[str] | None = None) -> str:
     """Mitgeliefertes Dashboard ohne abgewählte Seiten nach .storage schreiben (blockierend, im Executor aufrufen).
 
     Abgewählt ist nur, was es beim Speichern der Optionen schon gab (`known`); neue Seiten erscheinen zunächst.
@@ -227,6 +256,7 @@ def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str
         cfg = yaml.safe_load(fh)
     weg = set() if pages is None else (set(known or PAGES_V1) & set(PAGES)) - set(pages)
     views = _wetter([v for v in cfg.get("views", []) if v.get("path") not in weg], wetter)
+    views = _ordnen(_ohne_links(views, {f"/waermepumpe/{p}" for p in weg}), reihenfolge)
     views = _aussen(views, aussen_eigen)
     if aussen_eigen and aussen_start:
         views = [_aussen_start(v) if v.get("path") == "arbeitsstatus" else v for v in views]

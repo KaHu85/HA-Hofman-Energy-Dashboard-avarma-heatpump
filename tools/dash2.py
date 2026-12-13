@@ -869,7 +869,7 @@ v_ww = {"title": "Warmwasser", "path": "warmwasser", "icon": "mdi:water-boiler",
     {"type": "grid", "cards": [full(freigabe),
         full({"type": "custom:avarma-param-card", "title": "Warmwasser-Einstellungen", "werk_title": "Werk (9 kW)", "entities": _ww_ents}),
         full({"type": "markdown", "content": "\n".join(f"**P{p[0]:02d} {p[7]}** – {p[8]}" for p in _ww_rows if p[8])})]}]}
-cfg = {"views": [v_status, v_takte, v_zeit, v_ww, v_pv, v_spar, v_regel, v_uz, v_kk, v_fehler, v_param, v_user, v_tech, v_diag]}
+cfg = {"views": [v_status, v_takte, v_regel, v_uz, v_pv, v_spar, v_zeit, v_ww, v_kk, v_param, v_user, v_tech, v_diag, v_fehler]}
 if C:
     ts = time.strftime("%Y%m%d_%H%M%S")
     if os.path.exists(C + "lovelace.waermepumpe"): shutil.copy(C + "lovelace.waermepumpe", C + "lovelace.waermepumpe.bak_" + ts)

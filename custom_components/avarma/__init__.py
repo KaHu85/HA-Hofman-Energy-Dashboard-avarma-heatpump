@@ -19,7 +19,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_AUSSEN_ANZEIGE, CONF_BATTERY_INVERT, CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_OUTDOOR_SENSOR, CONF_PAGES, CONF_PAGES_KNOWN, CONF_PROTOCOL, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_WEATHER, DEFAULT_SCAN, DOMAIN, PLATFORMS,
+    CONF_AUSSEN_ANZEIGE, CONF_BATTERY_INVERT, CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_OUTDOOR_SENSOR, CONF_PAGES, CONF_PAGES_KNOWN, CONF_PROTOCOL, CONF_REIHENFOLGE, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_WEATHER, DEFAULT_SCAN, DOMAIN, PLATFORMS,
     STATIC_URL,
 )
 from .coordinator import AvarmaCoordinator
@@ -394,7 +394,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             mess = mess_regeln(xs is not None, coord.ext("waerme"), coord.ampere_entity, coord.vergleich)
             return hass.async_add_executor_job(write_filtered, hass, d.get(CONF_PAGES), d.get(CONF_PAGES_KNOWN), d.get(CONF_WEATHER),
                                                kurznamen(hass, entry.entry_id), mess, bool(d.get(CONF_OUTDOOR_SENSOR)),
-                                               coord.abtau_abziehen, bool(d.get(CONF_AUSSEN_ANZEIGE)), ww)
+                                               coord.abtau_abziehen, bool(d.get(CONF_AUSSEN_ANZEIGE)), ww, d.get(CONF_REIHENFOLGE))
 
         ww_stand = [coord.u(addr(63)) != 0]  # P63 unbekannt (Parameter noch nicht gelesen) → Seite erst einmal zeigen
         try:  # nur die in den Optionen gewählten Seiten
