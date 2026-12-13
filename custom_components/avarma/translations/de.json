@@ -49,6 +49,7 @@
           "battery_invert": "Akku-Sensor zählt umgekehrt (+ = Entladen, z. B. manche Hybrid-Wechselrichter)",
           "pv_sensor": "PV-Leistung (W, optional; mehrere, z. B. Wechselrichter oder Strings, werden addiert) – dann bekommt die WP Netz, Akku und PV anteilig wie das ganze Haus, leer = Netz zuerst",
           "outdoor_sensor": "Eigener Außenfühler (optional) – statt des WP-Fühlers für eigene Regelung und Heizwärmebedarf",
+          "aussen_anzeigen": "Eigenen Außenfühler auch auf der Startseite anzeigen (Display und Hauptbild) statt des WP-Fühlers",
           "room_sensors": "Raumfühler für die eigene Regelung (einer oder mehrere, gerechnet wird mit dem Mittelwert)",
           "weather_entity": "Wetter mit Stundenprognose (optional) – für den Prognose-Baustein der Regelung und das Vorladen vor Frost"
         },
@@ -98,6 +99,42 @@
         "wp": "intern von der Wärmepumpe",
         "sensor": "eigener Sensor",
         "fest": "fester Wert"
+      }
+    }
+  },
+  "services": {
+    "zeitprogramm_setzen": {
+      "name": "Zeitprogramm setzen",
+      "description": "Schaltuhr der Wärmepumpe speichern bzw. ein-/ausschalten.",
+      "fields": {
+        "aktiv": {
+          "name": "Aktiv",
+          "description": "Zeitprogramm ein- oder ausschalten."
+        },
+        "eintraege": {
+          "name": "Schaltzeiten",
+          "description": "Liste aus zeit (HH:MM), tage (0 = Mo … 6 = So), aktion (heizen, heizen_ww, ww, aus, ein) und aktiv."
+        }
+      }
+    },
+    "betriebsart_setzen": {
+      "name": "Betriebsart setzen",
+      "description": "Betriebsart der Wärmepumpe setzen (ohne Code-Freigabe, z. B. für eigene Automationen).",
+      "fields": {
+        "betriebsart": {
+          "name": "Betriebsart",
+          "description": "Heizen, Heizen + Warmwasser oder Warmwasser."
+        }
+      }
+    },
+    "ein_aus": {
+      "name": "Wärmepumpe ein/aus",
+      "description": "Wärmepumpe ein- oder ausschalten (ohne Code-Freigabe).",
+      "fields": {
+        "ein": {
+          "name": "Ein",
+          "description": "Ein = einschalten, aus = ausschalten."
+        }
       }
     }
   }

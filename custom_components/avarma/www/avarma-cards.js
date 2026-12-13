@@ -2100,3 +2100,669 @@ if (!customElements.get("avarma-kk-analyse")) {
   window.customCards = window.customCards || [];
   window.customCards.push({ type: "avarma-kk-analyse", name: "Avarma Kältekreis-Analyse", description: "TH, TL, Td, Ts, Ty, Pd, Ps, Hz und EEV übereinander, markiert" });
 }
+
+// ---------------------------------------------------------------- Zwangsabtauung (Knopf mit Fortschritt)
+// Liest button.wp_zwangsabtauung (Attribute phase, grund, frei_ab, start, abtau_start, typische_dauer_s).
+// bereit → antippen (mit Sicherheitsabfrage) startet; danach bleibt der Knopf „gedrückt“ mit Fortschrittsbalken,
+// bis die Abtauung zu Ende ist; gesperrt → Grund und „wieder ab …“.
+class AvarmaAbtauKnopf extends HTMLElement {
+  _root() {
+    return this.shadowRoot || this.attachShadow({ mode: "open" });
+  }
+
+  setConfig(config) {
+    if (!config.entity) throw new Error("entity fehlt");
+    this._c = config;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const s = hass.states[this._c.entity];
+    const a = (s && s.attributes) || {};
+    const key = JSON.stringify([s && s.state, a.phase, a.grund, a.frei_ab, a.abtau_start, this._fehler]);
+    if (key !== this._key) { this._key = key; this._render(); }
+    const laeuft = a.phase === "wartet" || a.phase === "laeuft";
+    if (laeuft && !this._tick) this._tick = setInterval(() => this._render(), 1000);
+    if (!laeuft && this._tick) { clearInterval(this._tick); this._tick = null; }
+  }
+
+  disconnectedCallback() {
+    if (this._tick) { clearInterval(this._tick); this._tick = null; }
+  }
+
+  _render() {
+    const s = this._hass && this._hass.states[this._c.entity];
+    if (!s) { this._root().innerHTML = `<ha-card><div style="padding:16px">Zwangsabtauung nicht verfügbar</div></ha-card>`; return; }
+    const a = s.attributes || {}, ph = a.phase || "bereit", jetzt = Date.now() / 1000, typ = a.typische_dauer_s || 300;
+    let z1, z2, farbe, pct = null, klick = false, anim = false;
+    if (ph === "bereit") { z1 = "Zwangs-Abtauung starten"; z2 = `Nur bei starker Vereisung. Taut ca. ${Math.round(typ / 60)} min ab und nimmt dabei Wärme aus dem Heizwasser.`; farbe = "#3fa9f5"; klick = true; }
+    else if (ph === "gesperrt") { z1 = "Zwangs-Abtauung gesperrt"; z2 = (a.grund || "") + (a.frei_ab ? ` – wieder ab ${a.frei_ab}` : ""); farbe = "#8a96a3"; }
+    else if (ph === "wartet") { z1 = "Zwangs-Abtauung gestartet"; z2 = "wartet, bis die Wärmepumpe mit dem Abtauen beginnt …"; farbe = "#3fa9f5"; anim = true; pct = 4; }
+    else if (ph === "laeuft") {
+      const t = jetzt - (a.abtau_start || jetzt), rest = Math.max(0, typ - t);
+      pct = Math.min(97, 5 + (t / typ) * 92);
+      z1 = "Zwangs-Abtauung läuft"; z2 = rest > 30 ? `noch etwa ${Math.ceil(rest / 60)} min` : "gleich fertig …"; farbe = "#3fa9f5";
+    } else if (ph === "fertig") { z1 = "Abtauung beendet"; z2 = "der Verdampfer ist frei"; farbe = "#43a047"; pct = 100; }
+    else { z1 = "Die WP hat nicht abgetaut"; z2 = "z. B. Lamelle zu warm oder Außen über P85 – die WP entscheidet selbst"; farbe = "#f5a623"; }
+    if (this._fehler) z2 = this._fehler;
+    this._root().innerHTML = `<ha-card class="${klick ? "an" : ""}" style="--f:${farbe}"><div class="hl"></div><div class="k">
+        <div class="mitte"><ha-icon icon="mdi:snowflake-melt"></ha-icon><div class="z1">${z1}</div></div>
+        <div class="z2">${z2}</div></div>
+        ${pct !== null ? `<div class="pb"><div class="pf${anim ? " anim" : ""}" style="width:${pct}%;background:${farbe}"></div></div>` : ""}
+      <style>
+        ha-card{height:100%;box-sizing:border-box;overflow:hidden;cursor:${klick ? "pointer" : "default"};transition:transform .1s;position:relative;
+                display:flex;flex-direction:column;container-type:inline-size}
+        /* Hervorheben als eigene Schicht – funktioniert auch mit durchsichtigen Karten (Glass-Themes) */
+        .hl{position:absolute;inset:0;background:var(--f);opacity:0;transition:opacity .15s;pointer-events:none}
+        ha-card.an:hover .hl{opacity:.14}
+        ha-card.an:active .hl{opacity:.22}
+        ha-card.an:active{transform:scale(.99)}
+        /* wie die EIN/AUS-Karte: Symbol groß in der Mitte, Text darunter; Hinweis klein rechts daneben */
+        .k{flex:1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;padding:14px 20px;position:relative}
+        .mitte{grid-column:2;display:flex;flex-direction:column;align-items:center;text-align:center}
+        ha-icon{--mdc-icon-size:56px;color:var(--f)}
+        .z1{font-size:clamp(17px,4.2cqw,21px);font-weight:500;color:var(--primary-text-color);margin-top:8px;line-height:1.25}
+        .z2{grid-column:3;justify-self:end;align-self:center;max-width:200px;font-size:13px;line-height:1.45;color:var(--secondary-text-color);text-align:right}
+        /* schmale Karte (nach Kartenbreite, nicht Bildschirm): Hinweis zentriert unter den Titel */
+        @container (max-width:640px){.k{grid-template-columns:1fr;gap:6px}.mitte,.z2{grid-column:1}.z2{justify-self:center;text-align:center;max-width:340px}}
+        .pb{position:relative;height:8px;margin:0 20px 14px;border-radius:4px;background:rgba(127,127,127,.2);overflow:hidden}
+        .pf{height:100%;border-radius:4px;transition:width 1s linear}
+        .pf.anim{width:30%!important;animation:lauf 1.4s ease-in-out infinite}
+        @keyframes lauf{0%{margin-left:-30%}100%{margin-left:100%}}
+      </style></ha-card>`;
+    const card = this._root().querySelector("ha-card");
+    card.onclick = async () => {
+      if (!klick) return;
+      if (!window.confirm(`Zwangs-Abtauung jetzt starten?\n\nDie Wärmepumpe taut etwa ${Math.round(typ / 60)} Minuten ab und holt sich dafür Wärme aus dem Heizwasser. Nur sinnvoll, wenn der Verdampfer sichtbar stark vereist ist.`)) return;
+      this._fehler = null;
+      try { await this._hass.callService("button", "press", { entity_id: this._c.entity }); }
+      catch (e) { this._fehler = (e && e.message) || String(e); this._key = null; this._render(); }
+    };
+  }
+
+  getCardSize() {
+    return 2;
+  }
+
+  getGridOptions() {
+    return { columns: 12, rows: 3 };
+  }
+}
+
+if (!customElements.get("avarma-abtau-knopf")) {
+  customElements.define("avarma-abtau-knopf", AvarmaAbtauKnopf);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-abtau-knopf", name: "Avarma Zwangsabtauung", description: "Knopf mit Sicherheitsabfrage und Fortschritt" });
+}
+
+// ---------------------------------------------------------------- Zeitprogramm (Schaltuhr)
+// Liest sensor.wp_zeitprogramm (Attribute aktiv, eintraege, naechste, log, betriebsart, ein) und speichert jede Änderung
+// sofort über die Aktion avarma.zeitprogramm_setzen. Schaltet nach der Uhr von Home Assistant.
+class AvarmaZeitprogramm extends HTMLElement {
+  _root() {
+    return this.shadowRoot || this.attachShadow({ mode: "open" });
+  }
+
+  setConfig(config) {
+    if (!config.entity) throw new Error("entity fehlt");
+    this._c = config;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const s = hass.states[this._c.entity];
+    const a = (s && s.attributes) || {};
+    const key = JSON.stringify([a.aktiv, a.eintraege, a.naechste, a.log, a.betriebsart, a.ein, a.warmwasser_moeglich, a.ww, a.warnungen, a.wartet, a.frost]);
+    if (key === this._key || this._bearbeitet) return;  // während Eingabe nicht neu zeichnen
+    this._key = key;
+    this._ein = JSON.parse(JSON.stringify(a.eintraege || [])).map(({ text, ...e }) => e);
+    this._a = a;
+    this._render();
+  }
+
+  async _speichern(daten) {
+    this._fehler = null;
+    try { await this._hass.callService("avarma", "zeitprogramm_setzen", daten); }
+    catch (e) { this._fehler = (e && e.message) || String(e); this._key = null; this._render(); }
+  }
+
+  _liste() {
+    return this._speichern({ eintraege: this._ein });
+  }
+
+  _render() {
+    const a = this._a || {}, ein = this._ein || [];
+    const AKT = [["heizen", "Heizen"], ["heizen_ww", "Heizen + Warmwasser"], ["ww", "Warmwasser"], ["aus", "Wärmepumpe aus"], ["ein", "Wärmepumpe ein"]];
+    const ww = a.ww || {}, z1 = (v) => (v === null || v === undefined ? "–" : Number(v).toLocaleString("de-AT", { maximumFractionDigits: 1 }));
+    const unten = ww.soll != null && ww.hysterese != null ? z1(ww.soll - ww.hysterese) : "Soll − Hysterese";
+    const ERKL = {
+      heizen: "Nur Heizen – der Warmwasserspeicher wird in dieser Zeit nicht nachgeladen.",
+      heizen_ww: `Heizen, und der Speicher wird bei Bedarf geladen: unter ${unten} °C bis ${z1(ww.soll)} °C (P04, Hysterese P07).`,
+      ww: `Nur Warmwasser – die Heizung ist aus. Speicher bei Bedarf unter ${unten} °C bis ${z1(ww.soll)} °C.`,
+      aus: "Wärmepumpe aus (Nachtpause). Wird bei Frost (unter 0 °C außen) nicht ausgeführt.",
+      ein: "Wärmepumpe wieder ein – sie arbeitet dann in der eingestellten Betriebsart weiter.",
+    };
+    const TAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+    // Hinweise je Zeile: doppelt, widersprüchlich, „Ein“ ohne „Aus“ bzw. „Aus“ ohne „Ein“ (nur aktive Einträge)
+    const REG = (x) => (x === "ein" || x === "aus" ? "onoff" : "modus");
+    const tagGleich = (x, y) => (x.tage || []).some((t) => (y.tage || []).includes(t));
+    const hinweis = (e, i) => {
+      if (!e.aktiv) return "";
+      const h = [];
+      const vor = ein.findIndex((x, j) => j < i && x.aktiv && x.zeit === e.zeit && REG(x.aktion) === REG(e.aktion) && tagGleich(x, e));
+      if (vor >= 0) h.push(ein[vor].aktion === e.aktion ? "Doppelt – dieselbe Schaltzeit gibt es schon weiter oben. Eine davon löschen."
+        : "Widerspruch – zur selben Zeit steht weiter oben eine andere Betriebsart. Nur eine bleibt wirksam.");
+      if (e.aktion === "ein" && !ein.some((x) => x.aktiv && x.aktion === "aus" && tagGleich(x, e)))
+        h.push("Überflüssig – es gibt keine aktive „Wärmepumpe aus“-Zeit. Dieser Eintrag schaltet die WP sonst täglich wieder ein, auch wenn du sie absichtlich von Hand ausgeschaltet hast.");
+      if (e.aktion === "aus" && !ein.some((x) => x.aktiv && x.aktion === "ein" && tagGleich(x, e)))
+        h.push("Es fehlt eine „Wärmepumpe ein“-Zeit – die WP bliebe nach dem Ausschalten aus, bis sie jemand von Hand einschaltet.");
+      return h.map((t) => `<div class="zhinw">⚠️ ${t}</div>`).join("");
+    };
+    const zeilen = ein.map((e, i) => `<div class="z${e.aktiv ? "" : " inaktiv"}" data-i="${i}">
+        <ha-switch class="za" ${e.aktiv ? "checked" : ""} title="Schaltzeit ein/aus"></ha-switch>
+        <input class="zt" type="time" value="${e.zeit}">
+        <div class="tg">${TAGE.map((t, d) => `<button class="tag${e.tage.includes(d) ? " an" : ""}" data-d="${d}">${t}</button>`).join("")}</div>
+        <select class="ak">${AKT.map(([k, n]) => { const ww = k.includes("ww") && a.warmwasser_moeglich === false;
+          return `<option value="${k}"${k === e.aktion ? " selected" : ""}${ww && k !== e.aktion ? " disabled" : ""}>${n}${ww ? " – nicht möglich (P63 = 0)" : ""}</option>`; }).join("")}</select>
+        <button class="del" title="Schaltzeit löschen"><ha-icon icon="mdi:delete-outline"></ha-icon></button>
+        <div class="erkl">${ERKL[e.aktion] || ""}</div>${hinweis(e, i)}</div>`).join("");
+    const log = (a.log || []).slice(0, 6).map((l) => `<div class="lg${l.ok ? "" : " f"}"><span>${l.zeit}</span>${l.text}</div>`).join("");
+    this._root().innerHTML = `<ha-card><div class="w">
+      <div class="kopf"><ha-icon icon="mdi:calendar-clock" class="${a.aktiv ? "on" : ""}"></ha-icon>
+        <div class="kt"><div class="t1">Zeitprogramm ${a.aktiv ? "aktiv" : "aus"}</div>
+          <div class="t2">${a.aktiv ? (a.naechste ? `Nächste Schaltung: <b>${a.naechste}</b>` : "Keine aktive Schaltzeit") : "Schaltzeiten werden nicht ausgeführt"}</div>
+          <div class="t3">Jetzt: ${a.betriebsart || "–"} · Wärmepumpe ${a.ein === true ? "ein" : a.ein === false ? "aus" : "–"}</div></div>
+        <ha-switch class="haupt" ${a.aktiv ? "checked" : ""}></ha-switch></div>
+      ${this._fehler ? `<div class="err">${this._fehler}</div>` : ""}
+      <div class="ue">Schaltzeiten</div>
+      ${a.wartet ? `<div class="hinw">⏳ ${a.wartet}</div>` : ""}
+      ${(a.warnungen || []).map((w) => `<div class="hinw rot">⚠️ ${w}</div>`).join("")}
+      ${a.frost ? `<div class="hinw">❄️ Frost: „Wärmepumpe aus“ wird gerade nicht ausgeführt.</div>` : ""}
+      ${a.warmwasser_moeglich === false ? `<div class="hinw">Warmwasser ist an dieser Wärmepumpe aus (P63 = 0) – Betriebsarten mit Warmwasser nimmt sie nicht an.</div>` : ""}
+      ${zeilen || `<div class="leer">Noch keine Schaltzeit. Unten eine hinzufügen oder eine Vorlage wählen.</div>`}
+      <div class="knoepfe"><button class="neu"><ha-icon icon="mdi:plus"></ha-icon>Schaltzeit hinzufügen</button>
+        <span class="vl">Vorlagen:</span><button class="vor" data-v="ww">Warmwasser nur abends</button><button class="vor" data-v="nacht">Nachtpause</button></div>
+      ${log ? `<div class="ue">Zuletzt</div>${log}` : ""}
+      <details><summary>So funktioniert das Zeitprogramm</summary><div class="in">
+        <p>Zu jeder Schaltzeit setzt die Integration die <b>Betriebsart</b> oder schaltet die <b>Wärmepumpe ein bzw. aus</b> – an den markierten Wochentagen. Bis zur nächsten Schaltzeit bleibt es so. Beispiel „Warmwasser nur abends“: 19:00 → Heizen + Warmwasser, 20:00 → Heizen.</p>
+        <p>Geschaltet wird nach der Uhr von Home Assistant. Die Zeitsteuerung am Display der WP wird dafür nicht gebraucht und sollte aus sein. Beim Einschalten des Zeitprogramms und nach einem Neustart stellt die Integration gleich den Stand her, der laut Plan gerade gelten soll. Geschrieben wird nur, wenn sich etwas ändert; jede Schaltung steht im Logbuch.</p>
+        <p><b>Warmwasser:</b> Wann der Speicher geladen wird, entscheidet weiter die Wärmepumpe (Soll P04, Hysterese P07). Das Zeitprogramm legt nur fest, <b>wann</b> sie es darf. Eine laufende Ladung oder Legionellenschaltung wird nicht abgebrochen – das Umschalten wartet, bis sie fertig ist (höchstens 60 Minuten). Fällt die Startzeit der Legionellenschaltung (P11) in eine Zeit ohne Warmwasser, erscheint oben ein Hinweis.</p>
+        <p><b>Nachtpause:</b> Ist die WP aus, pausiert die eigene Regelung und lernt nichts; nach dem Einschalten lernt sie erst nach 2 Stunden Anlauf weiter. Bei Frost wird „aus“ nicht ausgeführt.</p>
+      </div></details></div>
+      <style>
+        .w{padding:16px}
+        .kopf{display:flex;align-items:center;gap:14px}
+        .kopf ha-icon{--mdc-icon-size:40px;color:var(--disabled-text-color,#8a96a3)}.kopf ha-icon.on{color:var(--primary-color)}
+        .kt{flex:1;min-width:0}.t1{font-size:20px;font-weight:500;color:var(--primary-text-color)}
+        .t2{font-size:14px;color:var(--primary-text-color);margin-top:2px}.t3{font-size:12px;color:var(--secondary-text-color);margin-top:2px}
+        .err{margin-top:10px;padding:8px 10px;border-radius:8px;background:rgba(229,72,77,.15);color:var(--primary-text-color);font-size:13px}
+        .ue{margin:18px 0 6px;font-size:13px;font-weight:600;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.04em}
+        .z{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--divider-color,rgba(127,127,127,.2))}
+        .z.inaktiv{opacity:.5}
+        .zt{font:inherit;font-size:18px;padding:4px 6px;border-radius:8px;border:1px solid var(--divider-color,rgba(127,127,127,.4));background:none;color:var(--primary-text-color)}
+        .tg{display:flex;gap:3px}
+        .tag{font:inherit;font-size:12px;width:32px;height:30px;border-radius:8px;border:1px solid var(--divider-color,rgba(127,127,127,.4));background:none;color:var(--secondary-text-color);cursor:pointer;padding:0}
+        .tag.an{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
+        .ak{font:inherit;font-size:14px;padding:6px 8px;border-radius:8px;border:1px solid var(--divider-color,rgba(127,127,127,.4));background:var(--card-background-color,transparent);color:var(--primary-text-color);flex:1;min-width:170px}
+        .del{background:none;border:none;color:var(--secondary-text-color);cursor:pointer;padding:4px}
+        .knoepfe{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+        .neu,.vor{font:inherit;font-size:13px;display:inline-flex;align-items:center;gap:4px;border-radius:16px;padding:6px 12px;cursor:pointer;
+             border:1px solid var(--divider-color,rgba(127,127,127,.4));background:none;color:var(--primary-text-color)}
+        .neu{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
+        .neu ha-icon{--mdc-icon-size:18px}.vl{font-size:12px;color:var(--secondary-text-color);margin-left:6px}
+        .hinw{font-size:13px;color:var(--secondary-text-color);border-left:3px solid #f5c33b;padding:4px 8px;margin-bottom:6px;background:rgba(245,195,59,.08);border-radius:0 6px 6px 0}
+        .hinw.rot{border-left-color:#e5484d;background:rgba(229,72,77,.1)}
+        .zhinw{flex-basis:100%;font-size:12px;margin:2px 0 0 62px;padding:3px 8px;border-left:3px solid #f5c33b;background:rgba(245,195,59,.1);border-radius:0 6px 6px 0;color:var(--primary-text-color)}
+        .erkl{flex-basis:100%;font-size:12px;color:var(--secondary-text-color);margin:-2px 0 0 62px}
+        .leer{font-size:13px;color:var(--secondary-text-color);padding:6px 0}
+        .lg{font-size:13px;color:var(--primary-text-color);padding:2px 0}.lg span{color:var(--secondary-text-color);margin-right:8px}.lg.f{color:#e5484d}
+        details{margin-top:14px}summary{cursor:pointer;font-weight:500}.in{font-size:13px;color:var(--secondary-text-color)}
+      </style></ha-card>`;
+    const r = this._root();
+    r.querySelector(".haupt").addEventListener("change", (ev) => this._speichern({ aktiv: ev.target.checked }));
+    r.querySelectorAll(".z").forEach((z) => {
+      const i = +z.dataset.i, e = this._ein[i];
+      z.querySelector(".za").addEventListener("change", (ev) => { e.aktiv = ev.target.checked; this._liste(); });
+      const zt = z.querySelector(".zt");
+      zt.addEventListener("focus", () => (this._bearbeitet = true));
+      zt.addEventListener("blur", () => { this._bearbeitet = false; });
+      zt.addEventListener("change", () => { if (zt.value) { e.zeit = zt.value; this._liste(); } });
+      z.querySelectorAll(".tag").forEach((b) => (b.onclick = () => {
+        const d = +b.dataset.d;
+        e.tage = e.tage.includes(d) ? e.tage.filter((x) => x !== d) : [...e.tage, d].sort();
+        if (!e.tage.length) e.tage = [d];  // mindestens ein Tag
+        this._liste();
+      }));
+      z.querySelector(".ak").addEventListener("change", (ev) => { e.aktion = ev.target.value; this._liste(); });
+      z.querySelector(".del").onclick = () => { this._ein.splice(i, 1); this._liste(); };
+    });
+    const alle = [0, 1, 2, 3, 4, 5, 6];
+    r.querySelector(".neu").onclick = () => { this._ein.push({ zeit: "07:00", tage: alle, aktion: "heizen", aktiv: true }); this._liste(); };
+    r.querySelectorAll(".vor").forEach((b) => (b.onclick = () => {
+      const v = b.dataset.v === "ww"
+        ? [{ zeit: "19:00", tage: alle, aktion: "heizen_ww", aktiv: true }, { zeit: "20:00", tage: alle, aktion: "heizen", aktiv: true }]
+        : [{ zeit: "22:00", tage: alle, aktion: "aus", aktiv: true }, { zeit: "05:00", tage: alle, aktion: "ein", aktiv: true }];
+      this._ein.push(...v); this._liste();
+    }));
+  }
+
+  getCardSize() {
+    return 8;
+  }
+
+  getGridOptions() {
+    return { columns: "full" };
+  }
+}
+
+if (!customElements.get("avarma-zeitprogramm")) {
+  customElements.define("avarma-zeitprogramm", AvarmaZeitprogramm);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-zeitprogramm", name: "Avarma Zeitprogramm", description: "Schaltuhr für Betriebsart und Ein/Aus" });
+}
+
+// ---------------------------------------------------------------- Warmwasser (Status + hydraulisches Schema)
+// Liest sensor.wp_warmwasser. Schema: Wärmepumpe → Vorlauf → 3-Wege-Ventil G1 → Heizung oder Speicher (Heizschlange),
+// gemeinsamer Rücklauf mit Pumpe C1. Der aktive Weg leuchtet und „fließt“, der Speicher färbt sich nach seiner Temperatur.
+class AvarmaWarmwasser extends HTMLElement {
+  _root() {
+    return this.shadowRoot || this.attachShadow({ mode: "open" });
+  }
+
+  setConfig(config) {
+    if (!config.entity) throw new Error("entity fehlt");
+    this._c = { zeitprogramm_pfad: "/waermepumpe/zeitprogramm", ...config };
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const s = hass.states[this._c.entity];
+    const key = s ? JSON.stringify([s.state, s.attributes]) : "x";
+    if (key === this._key) return;
+    this._key = key;
+    this._render(s);
+  }
+
+  _render(s) {
+    if (!s) { this._root().innerHTML = `<ha-card><div style="padding:16px">Warmwasser nicht verfügbar</div></ha-card>`; return; }
+    const a = s.attributes || {}, st = a.status;
+    const z = (v, d = 1) => (v === null || v === undefined ? "–" : Number(v).toLocaleString("de-AT", { minimumFractionDigits: d, maximumFractionDigits: d }));
+    const KOPF = {
+      laedt: ["mdi:fire", "#e5484d", "Speicher wird geladen"],
+      warm: ["mdi:check-circle", "#43a047", "Speicher warm"],
+      wartet: ["mdi:timer-sand", "#f5c33b", "Speicher kühl – wartet auf die Wärmepumpe"],
+      legionellen: ["mdi:bacteria", "#c06bd6", "Legionellenschaltung läuft"],
+      gesperrt: ["mdi:lock-clock", "#8a96a3", a.frei_ab ? `Warmwasser gesperrt – frei ab ${a.frei_ab}` : `Warmwasser gesperrt (Betriebsart ${a.betriebsart || "–"})`],
+      wp_aus: ["mdi:power", "#8a96a3", "Wärmepumpe aus"],
+      aus: ["mdi:water-off", "#8a96a3", "Kein Warmwasserspeicher (P63 = 0)"],
+    }[st] || ["mdi:water-boiler", "#8a96a3", s.state];
+    // Farbe nach Temperatur, bezogen auf Soll (P04) und Einschaltpunkt (Soll − P07):
+    // ab dem Einschaltpunkt hellrot → am Soll dunkelrot; 5–10 K darunter hellblau → sehr kalt dunkelblau
+    const soll = a.soll ?? 50, ein = a.laedt_ab ?? soll - 5;
+    const STOPS = [
+      [ein - 30, [20, 45, 120]],   // ganz kalt: dunkelblau
+      [ein - 10, [70, 140, 225]],  // kalt: blau
+      [ein - 5, [165, 210, 245]],  // knapp: hellblau
+      [ein, [255, 150, 140]],      // Einschaltpunkt: hellrot
+      [soll, [215, 40, 45]],       // Soll: rot
+      [soll + 15, [130, 10, 20]],  // darüber (Legionellen): dunkelrot
+    ];
+    const farbe = (t) => {
+      if (t === null || t === undefined) return "#8a96a3";
+      if (t <= STOPS[0][0]) return `rgb(${STOPS[0][1]})`;
+      for (let i = 1; i < STOPS.length; i++) {
+        const [t1, c1] = STOPS[i], [t0, c0] = STOPS[i - 1];
+        if (t <= t1) { const f = (t - t0) / (t1 - t0); return `rgb(${c0.map((x, k) => Math.round(x + (c1[k] - x) * f))})`; }
+      }
+      return `rgb(${STOPS[STOPS.length - 1][1]})`;
+    };
+    const tank = farbe(a.tdhw), tankUnten = farbe(a.tdhw === null || a.tdhw === undefined ? null : a.tdhw - 4);
+    const zumSpeicher = !!a.laedt || st === "legionellen", zurHeizung = !zumSpeicher && !!a.kompressor;
+    const VL = "#e5484d", RL = "#3fa9f5", AUS = "rgba(140,150,160,.45)";
+    const rohr = (d, an, f) => `<path d="${d}" fill="none" stroke="${an ? f : AUS}" stroke-width="${an ? 8 : 6}" stroke-linecap="round" stroke-linejoin="round"/>` +
+      (an ? `<path d="${d}" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="2.5" stroke-dasharray="6 14" class="fluss" stroke-linecap="round"/>` : "");
+    const svg = `
+      <defs><linearGradient id="tg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tank}"/><stop offset="1" stop-color="${tankUnten}"/></linearGradient>
+        <clipPath id="tk"><rect x="452" y="172" width="136" height="196" rx="40"/></clipPath></defs>
+      <!-- Vorlauf: WP → Ventil -->
+      ${rohr("M190 130 H352", zumSpeicher || zurHeizung, VL)}
+      <!-- Heizkreis: Ventil → Heizkörper → Rücklauf -->
+      ${rohr("M368 130 H640", zurHeizung, VL)}
+      ${rohr("M760 150 V405 H110 V310", zurHeizung, RL)}
+      <!-- Speicher: Ventil → Heizschlange → Rücklauf -->
+      ${rohr("M360 146 V220 H470", zumSpeicher, VL)}
+      ${rohr("M470 330 H410 V405", zumSpeicher, RL)}
+      ${zumSpeicher && !zurHeizung ? rohr("M410 405 H110 V310", true, RL) : ""}
+      <!-- Wärmepumpe -->
+      <rect x="30" y="80" width="160" height="230" rx="16" class="box"/>
+      <text x="110" y="112" class="tt" text-anchor="middle">Wärmepumpe</text>
+      <text x="110" y="160" class="kl" text-anchor="middle">Vorlauf</text><text x="110" y="184" class="gw" text-anchor="middle">${z(a.vorlauf)} °C</text>
+      <text x="110" y="226" class="kl" text-anchor="middle">Rücklauf</text><text x="110" y="250" class="gw" text-anchor="middle">${z(a.ruecklauf)} °C</text>
+      <text x="110" y="290" class="kl" text-anchor="middle">${a.kompressor ? "Kompressor läuft" : "Kompressor steht"}</text>
+      <!-- Pumpe C1 -->
+      <g transform="translate(250 405)"><circle r="17" class="pumpe${a.pumpe ? " an" : ""}"/><path d="M7 -9 L-10 0 L7 9 Z" class="pf${a.pumpe ? " an" : ""}"/></g>
+      <text x="250" y="445" class="kl" text-anchor="middle">Pumpe C1</text>
+      <text x="560" y="430" class="kl" text-anchor="middle">Rücklauf</text>
+      <!-- 3-Wege-Ventil -->
+      <g transform="translate(360 130)"><path d="M-18 -12 L0 0 L-18 12 Z M18 -12 L0 0 L18 12 Z M-12 18 L0 0 L12 18 Z" class="ventil"/>
+        <circle r="5" class="vp"/></g>
+      <text x="360" y="100" class="kl" text-anchor="middle">3-Wege-Ventil (G1)</text>
+      <text x="370" y="246" class="kl">${zumSpeicher ? "→ Speicher" : zurHeizung ? "→ Heizung" : "–"}</text>
+      <!-- Heizkörper -->
+      <g transform="translate(640 92)">${[0, 1, 2, 3, 4, 5].map((i) => `<rect x="${i * 20}" y="0" width="14" height="76" rx="5" class="hk${zurHeizung ? " an" : ""}"/>`).join("")}</g>
+      <text x="700" y="198" class="tt" text-anchor="middle">Heizung</text>
+      <!-- Speicher -->
+      <rect x="450" y="170" width="140" height="200" rx="42" class="box"/>
+      <rect x="452" y="172" width="136" height="196" rx="40" fill="url(#tg)" opacity=".85" clip-path="url(#tk)"/>
+      <path d="M470 220 C560 230 560 250 470 255 C560 262 560 282 470 290 C560 298 560 318 470 330" fill="none" stroke="${zumSpeicher ? VL : "rgba(255,255,255,.55)"}" stroke-width="4"/>
+      ${a.e1_an !== undefined ? `<rect x="586" y="336" width="18" height="24" rx="3" class="flansch"/>
+        <path d="M604 348 H586 q -6 -11 -12 0 q -6 11 -12 0 q -6 -11 -12 0 q -6 11 -12 0 q -6 -11 -12 0 q -6 11 -12 0" fill="none" stroke-linecap="round" stroke-linejoin="round" class="e1${a.e1_an ? " an" : ""}"/>
+        <text x="612" y="377" class="kl">Heizstab E1${a.e1_an ? " an" : ""}</text>` : ""}
+      <text x="520" y="161" class="tt" text-anchor="middle">Speicher</text>
+      <text x="520" y="208" class="gross" text-anchor="middle">${z(a.tdhw)} °C</text>
+      ${st === "legionellen" ? `<circle cx="554" cy="275" r="30" class="legkreis"/><text x="554" y="292" class="legsym" text-anchor="middle">🦠</text>
+        <text x="610" y="236" class="leggross">Legionellen</text><text x="610" y="262" class="leggross">Programm</text>` : ""}
+      <text x="620" y="300" class="kl">Soll ${z(a.soll, 0)} °C</text>
+      <text x="620" y="320" class="kl">lädt ab ${z(a.laedt_ab)} °C</text>`;
+    const lg = a.legionellen || {};
+    const legText = lg.modus === 2 || lg.modus === null || lg.modus === undefined ? "aus (P14 = 2)"
+      : `alle ${z(lg.intervall_tage, 0)} Tage um ${String(lg.startstunde ?? "–").padStart(2, "0")}:00 auf ${z(lg.temperatur, 0)} °C für ${z(lg.dauer_min, 0)} min`;
+    const plan = (a.fenster || []).length ? a.fenster.map((f) => `<li>${f}</li>`).join("") : "";
+    this._root().innerHTML = `<ha-card><div class="w">
+      <div class="kopf"><ha-icon icon="${KOPF[0]}" style="color:${KOPF[1]}"></ha-icon><div>
+        <div class="t1">${KOPF[2]}</div>
+        <div class="t2">Speicher ${z(a.tdhw)} °C · Soll ${z(a.soll, 0)} °C · lädt wieder unter ${z(a.laedt_ab)} °C</div></div></div>
+      ${(a.warnungen || []).map((w) => `<div class="hinw rot">⚠️ ${w}</div>`).join("")}
+      <svg viewBox="0 72 800 383" class="schema">${svg}</svg>
+      <div class="raster">
+        <div class="feld"><div class="fk">Heute</div><div class="fw">${a.ladungen_heute ?? 0} ${a.ladungen_heute === 1 ? "Ladung" : "Ladungen"} · ${a.minuten_heute ?? 0} min</div>
+          <div class="fu">${a.e1_minuten_heute ? `davon ${a.e1_minuten_heute} min mit Heizstab` : "ohne Heizstab"}${a.letzte_ladung ? ` · zuletzt ${a.letzte_ladung}` : ""}</div></div>
+        <div class="feld"><div class="fk">Legionellenschaltung</div><div class="fw">${legText}</div>
+          <div class="fu">${a.letzte_legionellen ? `zuletzt ${a.letzte_legionellen}` : "noch nicht beobachtet"}</div></div>
+        <div class="feld"><div class="fk">Betriebsart jetzt</div><div class="fw">${a.betriebsart || "–"}</div>
+          <div class="fu">${a.frei_ab ? `Warmwasser laut Zeitprogramm ab ${a.frei_ab}` : "Warmwasser erlaubt, wann die WP es braucht"}</div></div>
+      </div>
+      ${plan ? `<div class="ue">Zeitprogramm</div><ul class="plan">${plan}</ul>` : ""}
+      <button class="zp"><ha-icon icon="mdi:calendar-clock"></ha-icon>${plan ? "Zeitprogramm bearbeiten" : "Warmwasser-Zeiten festlegen (Zeitprogramm)"} →</button>
+      <details><summary>Wie die Wärmepumpe Warmwasser macht</summary><div class="in">
+        <p>Fällt der Speicher unter <b>Soll − Hysterese</b> (P04 − P07), stellt die WP das <b>3-Wege-Ventil G1</b> auf den Speicher und heizt das Wasser über die Heizschlange bis zum <b>Soll P04</b>. Danach schaltet sie zurück auf die Heizung. Der Kompressor schafft höchstens P35 (Techniker); darüber hilft – falls vorhanden – der <b>Heizstab E1</b>, unter der Außentemperatur P23 auch schon früher.</p>
+        <p><b>Legionellenschaltung:</b> alle P10 Tage zur Stunde P11 heizt sie den Speicher auf P13 und hält das P12 Minuten (P14: 0 automatisch, 1 manuell, 2 aus). Sie sollte in eine Zeit fallen, in der Warmwasser erlaubt ist – sonst warnt diese Seite.</p>
+        <p><b>Zeitprogramm:</b> legt nur fest, <b>wann</b> Warmwasser erlaubt ist. Eine laufende Ladung oder Legionellenschaltung wird dabei nicht abgebrochen.</p>
+      </div></details></div>
+      <style>
+        .w{padding:16px}
+        .kopf{display:flex;align-items:center;gap:14px}.kopf ha-icon{--mdc-icon-size:44px}
+        .t1{font-size:22px;font-weight:600;color:var(--primary-text-color);line-height:1.2}.t2{font-size:13px;color:var(--secondary-text-color);margin-top:3px}
+        .hinw{margin-top:10px;font-size:13px;padding:6px 10px;border-radius:0 6px 6px 0;border-left:3px solid #e5484d;background:rgba(229,72,77,.1);color:var(--primary-text-color)}
+        .schema{width:100%;max-width:820px;display:block;margin:12px auto 4px;font-family:inherit}
+        .box{fill:rgba(127,127,127,.08);stroke:var(--divider-color,rgba(127,127,127,.5));stroke-width:2}
+        .tt{font-size:17px;font-weight:600;fill:var(--primary-text-color)}.kl{font-size:14px;fill:var(--secondary-text-color)}
+        .gw{font-size:20px;font-weight:600;fill:var(--primary-text-color)}.gross{font-size:30px;font-weight:700;fill:var(--primary-text-color)}
+        .leg{font-size:14px;font-weight:600;fill:#c06bd6}
+        .pumpe{fill:var(--card-background-color,#1c1c1c);stroke:${AUS};stroke-width:3}.pumpe.an{stroke:${RL}}
+        .pf{fill:${AUS}}.pf.an{fill:${RL}}
+        .ventil{fill:var(--card-background-color,#1c1c1c);stroke:var(--primary-text-color);stroke-width:2}.vp{fill:var(--primary-text-color)}
+        .hk{fill:rgba(127,127,127,.15);stroke:${AUS};stroke-width:2}.hk.an{fill:rgba(229,72,77,.25);stroke:${VL}}
+        .e1{stroke:${AUS};stroke-width:4}.e1.an{stroke:#ff9800;filter:drop-shadow(0 0 6px #ff9800)}
+        .flansch{fill:var(--card-background-color,#1c1c1c);stroke:var(--divider-color,rgba(127,127,127,.6));stroke-width:2}
+        .legkreis{fill:rgba(192,107,214,.25);stroke:#c06bd6;stroke-width:2}.legsym{font-size:42px}
+        .leggross{font-size:21px;font-weight:700;fill:#c06bd6}
+        .fluss{animation:fl 1.2s linear infinite}@keyframes fl{to{stroke-dashoffset:-20}}
+        .raster{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:6px}
+        .feld{border:1px solid var(--divider-color,rgba(127,127,127,.3));border-radius:12px;padding:10px 12px}
+        .fk{font-size:12px;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.04em}
+        .fw{font-size:16px;font-weight:500;color:var(--primary-text-color);margin-top:2px}.fu{font-size:12px;color:var(--secondary-text-color);margin-top:2px}
+        .ue{margin:14px 0 4px;font-size:12px;font-weight:600;color:var(--secondary-text-color);text-transform:uppercase;letter-spacing:.04em}
+        .plan{margin:0;padding-left:18px;font-size:14px;color:var(--primary-text-color)}
+        .zp{margin-top:12px;font:inherit;font-size:14px;display:inline-flex;align-items:center;gap:6px;border-radius:18px;padding:7px 14px;cursor:pointer;
+            border:1px solid var(--primary-color);background:none;color:var(--primary-color)}.zp ha-icon{--mdc-icon-size:18px}
+        details{margin-top:12px}summary{cursor:pointer;font-weight:500}.in{font-size:13px;color:var(--secondary-text-color)}
+      </style></ha-card>`;
+
+    this._root().querySelector(".zp").onclick = () => {
+      history.pushState(null, "", this._c.zeitprogramm_pfad);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    };
+  }
+
+  getCardSize() {
+    return 12;
+  }
+
+  getGridOptions() {
+    return { columns: "full" };
+  }
+}
+
+if (!customElements.get("avarma-warmwasser")) {
+  customElements.define("avarma-warmwasser", AvarmaWarmwasser);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-warmwasser", name: "Avarma Warmwasser", description: "Speicher, Ventil und Legionellen mit hydraulischem Schema" });
+}
+
+// ---------------------------------------------------------------- Warmwasser-Verlauf (2 Tage bis 1 Jahr, scrollbar)
+// Bis 7 Tage: genauer Verlauf (Speicher, Soll, Ventil auf Warmwasser, Legionellen). Ab 30 Tagen: Langzeitstatistik von HA
+// (Speicher Mittel mit Min/Max-Band, Soll, Ladezeit je Tag als Balken) – die bleibt dauerhaft erhalten, auch über ein Jahr.
+class AvarmaWwVerlauf extends HTMLElement {
+  setConfig(config) {
+    if (!config.speicher) throw new Error("speicher fehlt");
+    this._c = { titel: "Speicher – Verlauf", ...config };
+    this._tage = 2;
+    this._view = null;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._geladen || Date.now() - this._geladen > 5 * 60000) this._holen();
+  }
+
+  _spanne() {
+    return [this._t1 - this._tage * 86400, this._t1];
+  }
+
+  async _holen() {
+    this._geladen = Date.now();
+    const c = this._c, t1 = Math.floor(Date.now() / 1000), t0 = t1 - this._tage * 86400;
+    const iso = (t) => new Date(t * 1000).toISOString();
+    const d = { modus: this._tage <= 7 ? "genau" : "statistik", temp: [], soll: [], band: [], bars: [], zonen: [] };
+    try {
+      if (d.modus === "genau") {
+        const ids = [c.speicher, c.soll, c.ventil, c.legionellen].filter(Boolean);
+        const r = await this._hass.callWS({ type: "history/history_during_period", start_time: iso(t0), end_time: iso(t1), entity_ids: ids,
+          minimal_response: true, no_attributes: true, significant_changes_only: false });
+        const reihe = (id) => ((r && r[id]) || []).map((x) => [x.lu !== undefined ? x.lu : Date.parse(x.last_updated || x.last_changed) / 1000, x.s !== undefined ? x.s : x.state]);
+        d.temp = reihe(c.speicher).map(([t, v]) => [t, parseFloat(v)]).filter((p) => isFinite(p[1]));
+        d.soll = reihe(c.soll).map(([t, v]) => [t, parseFloat(v)]).filter((p) => isFinite(p[1]));
+        for (const [id, art] of [[c.ventil, "ventil"], [c.legionellen, "leg"]]) {
+          if (!id) continue;
+          let an = null;
+          for (const [t, v] of reihe(id)) {
+            if (v === "on" && an === null) an = t;
+            else if (v !== "on" && an !== null) { d.zonen.push([an, t, art]); an = null; }
+          }
+          if (an !== null) d.zonen.push([an, t1, art]);
+        }
+      } else {
+        const per = this._tage <= 31 ? "hour" : "day";
+        const ids = [c.speicher, c.soll].filter(Boolean);
+        const r = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: iso(t0), end_time: iso(t1), statistic_ids: ids,
+          period: per, types: ["mean", "min", "max"], units: {} });
+        const ts = (x) => (typeof x.start === "number" ? x.start / 1000 : Date.parse(x.start) / 1000);
+        const mitte = per === "hour" ? 1800 : 43200;
+        for (const x of (r && r[c.speicher]) || []) {
+          if (x.mean == null) continue;
+          d.temp.push([ts(x) + mitte, x.mean]);
+          d.band.push([ts(x) + mitte, x.min, x.max]);
+        }
+        for (const x of (r && r[c.soll]) || []) if (x.mean != null) d.soll.push([ts(x) + mitte, x.mean]);
+        if (c.ladezeit) {
+          const z = await this._hass.callWS({ type: "recorder/statistics_during_period", start_time: iso(t0), end_time: iso(t1),
+            statistic_ids: [c.ladezeit, c.ladungen].filter(Boolean), period: "day", types: ["change"], units: {} });
+          const n = {};
+          for (const x of (z && z[c.ladungen]) || []) n[ts(x)] = x.change;
+          for (const x of (z && z[c.ladezeit]) || []) if (x.change != null) d.bars.push([ts(x), ts(x) + 86400, Math.max(0, x.change), n[ts(x)]]);
+        }
+      }
+    } catch (e) {
+      d.fehler = String((e && e.message) || e);
+    }
+    this._t1 = t1;
+    this._d = d;
+    this._render();
+  }
+
+  _render() {
+    if (!this._d) {
+      this.innerHTML = `<ha-card><div style="padding:16px">${this._c.titel}: lade …</div></ha-card>`;
+      return;
+    }
+    const B = [[2, "2 Tage"], [7, "7 Tage"], [30, "30 Tage"], [90, "3 Monate"], [365, "1 Jahr"]];
+    const d = this._d;
+    this.innerHTML = `<ha-card><div class="w">
+      <div class="kopf"><div class="titel">${this._c.titel}</div>
+        <div class="knoepfe">${B.map(([n, t]) => `<button data-t="${n}" class="${n === this._tage ? "an" : ""}">${t}</button>`).join("")}</div></div>
+      <div class="leg"><span><i style="background:#f08c2e"></i>Speicher${d.modus === "statistik" ? " (Mittel, Band = min–max)" : ""}</span>
+        <span><i class="strich"></i>Soll</span>
+        ${d.modus === "genau" ? `<span><i style="background:rgba(229,72,77,.35)"></i>Ventil auf Warmwasser (lädt)</span><span><i style="background:rgba(192,107,214,.4)"></i>Legionellen</span>`
+          : `<span><i style="background:rgba(63,169,245,.55)"></i>Ladezeit je Tag (min)</span>`}</div>
+      <div class="dia"></div>
+      ${AV_ZOOM_HTML}
+      <div class="fuss">${d.fehler ? `Fehler beim Laden: ${d.fehler}` : d.modus === "genau" ? "Genauer Verlauf (HA speichert ihn ca. 10 Tage)." : "Aus der Langzeitstatistik von HA – bleibt dauerhaft erhalten."} Zoomleiste ziehen = verschieben, Griffe = Bereich, Doppelklick = hineinzoomen bzw. zurück.</div>
+    </div><style>
+      .w{padding:14px 16px}.kopf{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+      .titel{font-size:20px;font-weight:500;color:var(--primary-text-color)}
+      .knoepfe{display:flex;flex-wrap:wrap;gap:4px}.knoepfe button{font:inherit;font-size:13px;border-radius:14px;padding:4px 10px;cursor:pointer;
+        border:1px solid var(--divider-color,rgba(127,127,127,.4));background:none;color:var(--primary-text-color)}
+      .knoepfe button.an{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
+      .leg{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--secondary-text-color);margin:8px 0 2px}
+      .leg i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle}
+      .leg i.strich{height:0;border-top:2px dashed var(--primary-text-color);border-radius:0}
+      .dia{position:relative}.dia svg{width:100%;display:block}
+      .ax{font-size:11px;fill:var(--secondary-text-color)}.gl{stroke:rgba(127,127,127,.18)}
+      .tip{position:absolute;pointer-events:none;background:var(--card-background-color,#222);border:1px solid var(--divider-color,#555);border-radius:8px;
+        padding:6px 9px;font-size:12px;color:var(--primary-text-color);white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.3);display:none}
+      .fuss{font-size:11px;color:var(--secondary-text-color);margin-top:4px}
+      ${AV_ZOOM_CSS}
+    </style></ha-card>`;
+    this.querySelectorAll(".knoepfe button").forEach((b) => (b.onclick = () => {
+      this._tage = +b.dataset.t; this._view = null; this._d = null; this._render(); this._holen();
+    }));
+    this._zeichnen();
+    avZoomBinden(this, this);
+  }
+
+  _ticks(a, b) {  // Zeitstriche passend zur Spanne: Stunden, Tage, Wochen oder Monate
+    const sp = b - a, out = [];
+    const M = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+    if (sp > 120 * 86400) {
+      const x = new Date(a * 1000); x.setDate(1); x.setHours(0, 0, 0, 0);
+      for (; x.getTime() / 1000 <= b; x.setMonth(x.getMonth() + 1)) if (x.getTime() / 1000 >= a) out.push([x.getTime() / 1000, M[x.getMonth()] + (x.getMonth() === 0 ? " " + x.getFullYear() : "")]);
+      return out;
+    }
+    if (sp > 1.5 * 86400) {
+      const schritt = sp > 40 * 86400 ? 7 : sp > 14 * 86400 ? 2 : 1;
+      const x = new Date(a * 1000); x.setHours(0, 0, 0, 0);
+      for (; x.getTime() / 1000 <= b; x.setDate(x.getDate() + 1)) {
+        const t = x.getTime() / 1000;
+        if (t >= a && (schritt === 1 || (schritt === 7 ? x.getDay() === 1 : x.getDate() % 2 === 1))) out.push([t, `${x.getDate()}.${x.getMonth() + 1}.`]);
+      }
+      return out;
+    }
+    const st = sp <= 4 * 3600 ? 1800 : sp <= 12 * 3600 ? 3600 : 3 * 3600;
+    for (let t = Math.ceil(a / st) * st; t <= b; t += st) {
+      const x = new Date(t * 1000);
+      out.push([t, x.getHours() === 0 && x.getMinutes() === 0 ? `${x.getDate()}.${x.getMonth() + 1}.` : `${String(x.getHours()).padStart(2, "0")}:${String(x.getMinutes()).padStart(2, "0")}`]);
+    }
+    return out;
+  }
+
+  _zeichnen() {
+    const box = this.querySelector(".dia");
+    if (!box || !this._d) return;
+    const d = this._d, W = 900, H = 300, L = 44, R = d.modus === "statistik" ? 44 : 14, T = 12, Bo = 26;
+    const [t0, t1] = this._spanne(), view = this._view || [t0, t1], [a, b] = view;
+    const x = avViewX(view, L, W, R);
+    const sicht = (p) => p[0] >= a - 86400 && p[0] <= b + 86400;
+    const temp = d.temp.filter(sicht), soll = d.soll.filter(sicht), band = d.band.filter(sicht);
+    const werte = [...temp.map((p) => p[1]), ...soll.map((p) => p[1]), ...band.flatMap((p) => [p[1], p[2]])].filter((v) => v != null);
+    let lo = werte.length ? Math.floor(Math.min(...werte) / 5) * 5 : 20, hi = werte.length ? Math.ceil(Math.max(...werte) / 5) * 5 : 60;
+    if (hi - lo < 10) hi = lo + 10;
+    const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - Bo);
+    const linie = (P, stufe) => P.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)} ${stufe && i ? y(P[i - 1][1]).toFixed(1) + " L" + x(p[0]).toFixed(1) + " " : ""}${y(p[1]).toFixed(1)}`).join(" ");
+    let s = "";
+    for (let v = lo; v <= hi; v += (hi - lo) > 40 ? 10 : 5) s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${v}°</text>`;
+    for (const [t, txt] of this._ticks(a, b)) s += `<line x1="${x(t)}" x2="${x(t)}" y1="${T}" y2="${H - Bo}" class="gl"/><text x="${x(t)}" y="${H - Bo + 16}" class="ax" text-anchor="middle">${txt}</text>`;
+    s += `<clipPath id="wwc"><rect x="${L}" y="0" width="${W - L - R}" height="${H}"/></clipPath><g clip-path="url(#wwc)">`;
+    for (const [von, bis, art] of d.zonen) if (bis >= a && von <= b)
+      s += `<rect x="${x(von)}" y="${T}" width="${Math.max(1, x(bis) - x(von))}" height="${H - T - Bo}" fill="${art === "leg" ? "rgba(192,107,214,.4)" : "rgba(229,72,77,.22)"}"/>`;
+    if (d.bars.length) {
+      const mx = Math.max(30, ...d.bars.map((p) => p[2]));
+      const yb = (v) => H - Bo - (v / mx) * (H - T - Bo) * 0.45;
+      for (const [von, bis, v] of d.bars) if (bis >= a && von <= b)
+        s += `<rect x="${x(von) + 1}" y="${yb(v)}" width="${Math.max(1, x(bis) - x(von) - 2)}" height="${H - Bo - yb(v)}" fill="rgba(63,169,245,.55)" rx="2"/>`;
+      s += `</g><text x="${W - R + 6}" y="${yb(mx) + 4}" class="ax">${Math.round(mx)} min</text><text x="${W - R + 6}" y="${H - Bo}" class="ax">0</text><g clip-path="url(#wwc)">`;
+    }
+    if (band.length > 1) s += `<path d="${band.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)} ${y(p[2]).toFixed(1)}`).join(" ")} ${band.slice().reverse().map((p) => `L${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join(" ")} Z" fill="rgba(240,140,46,.18)"/>`;
+    if (soll.length) s += `<path d="${linie(soll.concat([[b, soll[soll.length - 1][1]]]), true)}" fill="none" stroke="var(--primary-text-color)" stroke-width="1.5" stroke-dasharray="5 4" opacity=".7"/>`;
+    if (temp.length) s += `<path d="${linie(d.modus === "genau" ? temp.concat([[Math.min(b, this._t1), temp[temp.length - 1][1]]]) : temp, d.modus === "genau")}" fill="none" stroke="#f08c2e" stroke-width="2.2"/>`;
+    s += `</g><line class="cur" x1="0" x2="0" y1="${T}" y2="${H - Bo}" stroke="var(--primary-text-color)" stroke-width="1" opacity="0"/>`;
+    if (!temp.length) s += `<text x="${W / 2}" y="${H / 2}" class="ax" text-anchor="middle">Keine Daten in diesem Zeitraum</text>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${s}</svg><div class="tip"></div>`;
+    const svg = box.querySelector("svg"), tip = box.querySelector(".tip"), cur = svg.querySelector(".cur");
+    const vorher = (P, t) => { let r = null; for (const p of P) { if (p[0] <= t) r = p; else break; } return r; };
+    const nahe = (P, t) => P.reduce((m, p) => (!m || Math.abs(p[0] - t) < Math.abs(m[0] - t) ? p : m), null);
+    svg.onpointermove = (ev) => {
+      const r = svg.getBoundingClientRect(), cx = ((ev.clientX - r.left) / r.width) * W;
+      if (cx < L || cx > W - R) { tip.style.display = "none"; cur.setAttribute("opacity", 0); return; }
+      const t = a + ((cx - L) / (W - L - R)) * (b - a), dt = new Date(t * 1000);
+      const z = (v) => (v == null ? "–" : Number(v).toLocaleString("de-AT", { maximumFractionDigits: 1 }));
+      let h;
+      if (d.modus === "genau") {
+        const p = vorher(temp, t), q = vorher(soll, t), zo = d.zonen.filter((k) => k[0] <= t && t <= k[1]).map((k) => (k[2] === "leg" ? "Legionellen" : "lädt"));
+        h = `<b>${dt.toLocaleString("de-AT", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}</b><br>Speicher ${z(p && p[1])} °C · Soll ${z(q && q[1])} °C${zo.length ? "<br>" + zo.join(", ") : ""}`;
+      } else {
+        const p = nahe(temp, t), bd = nahe(band, t), q = nahe(soll, t), bar = d.bars.find((k) => k[0] <= t && t < k[1]);
+        h = `<b>${new Date(p ? (p[0] - (this._tage <= 31 ? 1800 : 43200)) * 1000 : t * 1000).toLocaleString("de-AT", this._tage <= 31 ? { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" } : { weekday: "short", day: "numeric", month: "numeric", year: "numeric" })}</b>`
+          + `<br>Speicher Ø ${z(p && p[1])} °C (${z(bd && bd[1])}–${z(bd && bd[2])})<br>Soll ${z(q && q[1])} °C`
+          + (bar ? `<br>Ladezeit ${z(bar[2])} min${bar[3] != null ? ` · ${z(bar[3])} Ladungen` : ""} (Tag)` : "");
+      }
+      tip.innerHTML = h;
+      tip.style.display = "block";
+      const px = (cx / W) * r.width;
+      tip.style.left = Math.min(px + 12, r.width - tip.offsetWidth - 4) + "px";
+      tip.style.top = "8px";
+      cur.setAttribute("x1", cx); cur.setAttribute("x2", cx); cur.setAttribute("opacity", 0.35);
+    };
+    svg.onpointerleave = () => { tip.style.display = "none"; cur.setAttribute("opacity", 0); };
+    this._dblBinden(svg, W, L, R);
+  }
+
+  _dblBinden(svg, W, L, R) {  // Doppelklick: auf ein Fünftel der Spanne um die Stelle zoomen, nochmal = alles
+    svg.ondblclick = (ev) => {
+      ev.preventDefault();
+      if (this._view) { this._view = null; this._render(); return; }
+      const r = svg.getBoundingClientRect(), cx = ((ev.clientX - r.left) / r.width) * W;
+      if (cx < L || cx > W - R) return;
+      const [t0, t1] = this._spanne(), t = t0 + ((cx - L) / (W - L - R)) * (t1 - t0), hw = (t1 - t0) / 10;
+      let von = t - hw, bis = t + hw;
+      if (von < t0) { bis += t0 - von; von = t0; }
+      if (bis > t1) { von -= bis - t1; bis = t1; }
+      this._view = [von, bis];
+      this._render();
+    };
+  }
+
+  getCardSize() {
+    return 7;
+  }
+
+  getGridOptions() {
+    return { columns: "full" };
+  }
+}
+
+if (!customElements.get("avarma-ww-verlauf")) {
+  customElements.define("avarma-ww-verlauf", AvarmaWwVerlauf);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-ww-verlauf", name: "Avarma Warmwasser-Verlauf", description: "Speicher von 2 Tagen bis 1 Jahr, scrollbar" });
+}

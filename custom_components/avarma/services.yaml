@@ -1,0 +1,28 @@
+zeitprogramm_setzen:
+  fields:
+    aktiv:
+      example: true
+      selector:
+        boolean:
+    eintraege:
+      example: '[{"zeit": "19:00", "tage": [0,1,2,3,4,5,6], "aktion": "heizen_ww", "aktiv": true}, {"zeit": "20:00", "aktion": "heizen"}]'
+      selector:
+        object:
+betriebsart_setzen:
+  fields:
+    betriebsart:
+      required: true
+      example: "Heizen + Warmwasser"
+      selector:
+        select:
+          options:
+            - "Heizen"
+            - "Heizen + Warmwasser"
+            - "Warmwasser"
+ein_aus:
+  fields:
+    ein:
+      required: true
+      example: true
+      selector:
+        boolean:

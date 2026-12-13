@@ -152,7 +152,13 @@ v_status = {"title": "Arbeitsstatus", "path": "arbeitsstatus", "icon": "mdi:heat
         tile("erneuerbar_heute", "Erneuerbar heute", "mdi:leaf"),
         tile("leistung_el", "Leistung elektrisch", "mdi:flash"), tile("waermeleistung", "Leistung thermisch", "mdi:fire"),
         tile("cop_aktuell", "COP aktuell"), power_table] + r290 + [
-        full(ein_btn), full(bedienung), full(status), full(limits)]}]}
+        full(ein_btn), full({"type": "custom:avarma-abtau-knopf", "entity": E("zwangsabtauung")}),
+        full({"type": "button", "entity": E("zeitprogramm"), "name": "Zeitprogramm", "show_state": True, "icon": "mdi:calendar-clock",
+              "icon_height": "44px", "tap_action": {"action": "navigate", "navigation_path": "/waermepumpe/zeitprogramm"},
+              "hold_action": {"action": "navigate", "navigation_path": "/waermepumpe/zeitprogramm"}}),
+        full({"type": "button", "entity": E("warmwasser"), "name": "Warmwasser", "show_state": True, "icon": "mdi:water-boiler",
+              "icon_height": "44px", "avarma_wenn": "ww", "tap_action": {"action": "navigate", "navigation_path": "/waermepumpe/warmwasser"},
+              "hold_action": {"action": "navigate", "navigation_path": "/waermepumpe/warmwasser"}}), full(bedienung), full(status), full(limits)]}]}
 
 # ---------- Takte & Energie ----------
 starts_bar = {"type": "statistics-graph", "title": "Kompressor-Starts pro Tag (30 Tage)", "entities": [E("starts_wp")],
@@ -842,7 +848,28 @@ v_status["sections"].append({"type": "grid", "column_span": 3, "cards": [
     le_stat("Wärmeleistung 7 Tage (Stundenmittel)", [L("waermeleistung", "Wärmeleistung"), L("leistung_el", "Leistung elektrisch")]),
     le_stat("Außen und TOut 7 Tage (Stundenmittel)", [L(AUS_EIGEN, "Außen (eigener Fühler)"), L("vorlauf", "TOut (Vorlauf)"), L("otc", "OTC (Soll)")])]})
 
-cfg = {"views": [v_status, v_takte, v_pv, v_spar, v_regel, v_uz, v_kk, v_fehler, v_param, v_user, v_tech, v_diag]}
+_p63 = next(p for p in P if p[0] == 63)
+v_zeit = {"title": "Zeitprogramm", "path": "zeitprogramm", "icon": "mdi:calendar-clock", "type": "sections", "max_columns": 3, "sections": [
+    # links 2/3 Schaltzeiten, rechts 1/3 Bedienung: Warmwasserfunktion P63 (schaltet Warmwasser-Aktionen und den Reiter „Warmwasser“ frei)
+    {"type": "grid", "column_span": 2, "cards": [{"type": "custom:avarma-zeitprogramm", "entity": E("zeitprogramm"), "grid_options": FULL}]},
+    {"type": "grid", "cards": [full(freigabe),
+        full({"type": "custom:avarma-param-card", "title": "Warmwasser", "werk_title": "Werk (9 kW)",
+              "entities": [{"entity": U["avarma_set_p063"], "name": "P63 · Warmwasserfunktion", "werk": _werk(_p63)}]}),
+        full({"type": "markdown", "content": "**P63 Warmwasserfunktion** – 0 = kein Warmwasserspeicher, 1 = Warmwasserbereitung aktiv. "
+              "Nur auf 1 stellen, wenn ein Speicher mit Fühler und 3-Wege-Ventil angeschlossen ist. Mit 1 sind im Zeitprogramm die "
+              "Warmwasser-Aktionen wählbar, und der Reiter **Warmwasser** erscheint (nach spätestens einer Minute neu laden)."})]}]}
+_ww_p = [4, 7, 23, 10, 11, 12, 13, 14]
+_ww_rows = [next(p for p in P if p[0] == n) for n in _ww_p]
+_ww_ents = [{"entity": U["avarma_set_p%03d" % p[0]], "name": f"P{p[0]:02d} · {p[7]}", "werk": _werk(p)} for p in _ww_rows if ("avarma_set_p%03d" % p[0]) in U]
+v_ww = {"title": "Warmwasser", "path": "warmwasser", "icon": "mdi:water-boiler", "type": "sections", "max_columns": 3, "avarma_wenn": "ww", "sections": [
+    # links 2/3: Schema und Verlauf, rechts 1/3: Bedienung (Freigabe, Einstellungen, Erklärungen)
+    {"type": "grid", "column_span": 2, "cards": [{"type": "custom:avarma-warmwasser", "entity": E("warmwasser"), "grid_options": FULL},
+        full({"type": "custom:avarma-ww-verlauf", "titel": "Speicher – Verlauf", "speicher": E("tdhw"), "soll": E("ww_soll"), "ventil": E("out_8"),
+              "legionellen": E("stat_8"), "ladezeit": E("ww_ladezeit_heute"), "ladungen": E("ww_ladungen_heute")})]},
+    {"type": "grid", "cards": [full(freigabe),
+        full({"type": "custom:avarma-param-card", "title": "Warmwasser-Einstellungen", "werk_title": "Werk (9 kW)", "entities": _ww_ents}),
+        full({"type": "markdown", "content": "\n".join(f"**P{p[0]:02d} {p[7]}** – {p[8]}" for p in _ww_rows if p[8])})]}]}
+cfg = {"views": [v_status, v_takte, v_zeit, v_ww, v_pv, v_spar, v_regel, v_uz, v_kk, v_fehler, v_param, v_user, v_tech, v_diag]}
 if C:
     ts = time.strftime("%Y%m%d_%H%M%S")
     if os.path.exists(C + "lovelace.waermepumpe"): shutil.copy(C + "lovelace.waermepumpe", C + "lovelace.waermepumpe.bak_" + ts)

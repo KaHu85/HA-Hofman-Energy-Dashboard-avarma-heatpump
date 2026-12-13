@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .const import BETRIEB, CONF_OUTDOOR_SENSOR, CONF_ROOM_SENSORS, DOMAIN, MODES_SHORT
-from .coordinator import AvarmaCoordinator
+from .coordinator import AvarmaCoordinator, period_key
 from .entity import AvarmaEntity
 from .params import P, addr, id_name
 
@@ -116,6 +116,7 @@ class RegisterSensor(AvarmaEntity, SensorEntity):
         return round(v, 2) if self.scale != 1 else int(v)
 
 
+
 class CalcSensor(AvarmaEntity, SensorEntity):
     def __init__(self, c, key, name, fn: Callable[[AvarmaCoordinator], Any], unit=None, dclass=None,
                  sclass=None, icon=None, attrs: Callable[[AvarmaCoordinator], dict] | None = None, prec=None) -> None:
@@ -149,6 +150,17 @@ class UebergangSensor(CalcSensor):
 class BereichSensor(CalcSensor):
     """Zeit im Richtbereich: Zustand = Überhitzung heute in %, alle Kennwerte und der Verlauf nur als Attribute."""
     _unrecorded_attributes = frozenset({"heute", "verlauf", "zuletzt"})
+
+
+class WarmwasserSensor(CalcSensor):
+    """Warmwasser: Zustand als Text (z. B. „47,0 °C · lädt“), alles Weitere für die Karte (nicht im Verlauf)."""
+    _unrecorded_attributes = frozenset({"fenster", "legionellen", "warnungen", "letzte_ladung", "letzte_legionellen", "vorlauf",
+                                        "ruecklauf", "pumpe", "kompressor", "ventil_ww", "e1_an", "betriebsart", "frei_ab"})
+
+
+class ZeitprogrammSensor(CalcSensor):
+    """Zeitprogramm: Zustand „aktiv“/„aus“, Einträge, nächste Schaltung und Protokoll für die Karte (nicht im Verlauf)."""
+    _unrecorded_attributes = frozenset({"eintraege", "log", "aktionen", "naechste_ts", "betriebsart", "ein", "warmwasser_moeglich", "ww", "warnungen", "wartet", "frost"})
 
 
 class FuellVerlaufSensor(CalcSensor):
@@ -391,6 +403,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ent = FuellSensor(c, "kaeltemittel_fuellung", "Kältemittel-Füllmenge (Vermutung)", lambda c: c.fuellung()[0], None, None, None,
                      "mdi:gauge", attrs=lambda c: c.fuellung()[1])
     ent.pin("sensor.wp_kaltemittel_fullmenge_vermutung")
+    ents.append(ent)
+    def _ww_heute(feld):  # Tageszähler (Langzeitstatistik: Summe je Stunde/Tag bleibt dauerhaft erhalten)
+        def f(c):
+            w = c.acc.get("ww") or {}
+            if c.u(addr(63)) != 1 or w.get("tag") != period_key("day", dt_util.now()):
+                return 0 if c.u(addr(63)) == 1 else None
+            return round(w.get(feld, 0), 1)
+        return f
+    ents.append(CalcSensor(c, "ww_ladungen_heute", "Warmwasser-Ladungen heute", _ww_heute("ladungen"), None, None,
+                           SensorStateClass.TOTAL_INCREASING, "mdi:water-boiler"))
+    ents.append(CalcSensor(c, "ww_ladezeit_heute", "Warmwasser-Ladezeit heute", _ww_heute("minuten"), "min", None,
+                           SensorStateClass.TOTAL_INCREASING, "mdi:timer-outline", prec=0))
+    ent = WarmwasserSensor(c, "warmwasser", "Warmwasser", lambda c: c.ww_info()[0], None, None, None, "mdi:water-boiler",
+                           attrs=lambda c: c.ww_info()[1])
+    ent.pin("sensor.wp_warmwasser")
+    ents.append(ent)
+    ent = ZeitprogrammSensor(c, "zeitprogramm", "Zeitprogramm", lambda c: "aktiv" if c.zp.get("aktiv") else "aus",
+                             None, None, None, "mdi:calendar-clock", attrs=lambda c: c.zp_info())
+    ent.pin("sensor.wp_zeitprogramm")
     ents.append(ent)
     ent = FuellVerlaufSensor(c, "kaeltemittel_verlauf", "Kältemittel-Füllmenge Momentaufnahmen",
                              lambda c: len(c.fuell_verlauf()["punkte"]), None, None, None, "mdi:chart-bell-curve",

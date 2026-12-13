@@ -49,6 +49,33 @@ def _aussen(node, eigen: bool):
     return {k: _aussen(v, eigen) for k, v in node.items()}
 
 
+def _aussen_start(node):
+    """Option „Eigenen Außenfühler auf der Startseite“: auf „Arbeitsstatus“ (Display-Nachbau, Kachel, Verläufe) den
+    eigenen Fühler statt des WP-Fühlers zeigen. Andere Seiten (z. B. Kältekreis: Luft am Verdampfer) bleiben beim WP-Fühler."""
+    if isinstance(node, list):
+        return [_aussen_start(n) for n in node]
+    if isinstance(node, str):
+        return AUSSEN_EIGEN if node == AUSSEN_WP else node
+    if not isinstance(node, dict):
+        return node
+    return {k: _aussen_start(v) for k, v in node.items()}
+
+
+def _ww(node, an: bool):
+    """Seite und Kachel „Warmwasser“ (`avarma_wenn: ww`) nur bei WP mit Warmwasserspeicher (P63 = 1)."""
+    if isinstance(node, list):
+        return [x for x in (_ww(n, an) for n in node) if x is not None]
+    if not isinstance(node, dict):
+        return node
+    if node.get("avarma_wenn") == "ww":
+        if not an and "path" not in node:
+            return None
+        node = {k: v for k, v in node.items() if k != "avarma_wenn"}
+        if not an:  # Seite bleibt per Adresse erreichbar (Vorschau), aber ohne Reiter
+            node.update(subview=True, back_path="/waermepumpe/arbeitsstatus")
+    return {k: _ww(v, an) for k, v in node.items()}
+
+
 def _abtau(node, an: bool):
     """Karten mit `avarma_wenn: abtau` nur mit Option „Wärmeentzug beim Abtauen gegenrechnen“; `avarma_abtau_ersatz`
     ersetzt eine Karte dann (geteilte COP-Kachel netto | brutto), `avarma_name_abtau` benennt sie um.
@@ -186,7 +213,8 @@ def kurznamen(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
 
 def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str] | None = None,
                    wetter: str | None = None, namen: dict[str, str] | None = None, mess: dict | None = None,
-                   aussen_eigen: bool = True, abtau: bool = False) -> str:
+                   aussen_eigen: bool = True, abtau: bool = False, aussen_start: bool = False,
+                   ww: bool = True) -> str:
     """Mitgeliefertes Dashboard ohne abgewählte Seiten nach .storage schreiben (blockierend, im Executor aufrufen).
 
     Abgewählt ist nur, was es beim Speichern der Optionen schon gab (`known`); neue Seiten erscheinen zunächst.
@@ -200,7 +228,9 @@ def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str
     weg = set() if pages is None else (set(known or PAGES_V1) & set(PAGES)) - set(pages)
     views = _wetter([v for v in cfg.get("views", []) if v.get("path") not in weg], wetter)
     views = _aussen(views, aussen_eigen)
-    views = _abtau(views, abtau)
+    if aussen_eigen and aussen_start:
+        views = [_aussen_start(v) if v.get("path") == "arbeitsstatus" else v for v in views]
+    views = _abtau(_ww(views, ww), abtau)  # _ww zuerst: _abtau entfernt alle avarma_wenn-Markierungen
     if mess:
         views = _mess(views, mess)
     cfg["views"] = _namen(views, namen or {})

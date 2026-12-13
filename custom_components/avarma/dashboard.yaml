@@ -947,6 +947,39 @@ views:
         action: more-info
       grid_options:
         columns: full
+    - type: custom:avarma-abtau-knopf
+      entity: button.wp_zwangsabtauung
+      grid_options:
+        columns: full
+    - type: button
+      entity: sensor.wp_zeitprogramm
+      name: Zeitprogramm
+      show_state: true
+      icon: mdi:calendar-clock
+      icon_height: 44px
+      tap_action:
+        action: navigate
+        navigation_path: /waermepumpe/zeitprogramm
+      hold_action:
+        action: navigate
+        navigation_path: /waermepumpe/zeitprogramm
+      grid_options:
+        columns: full
+    - type: button
+      entity: sensor.wp_warmwasser
+      name: Warmwasser
+      show_state: true
+      icon: mdi:water-boiler
+      icon_height: 44px
+      avarma_wenn: ww
+      tap_action:
+        action: navigate
+        navigation_path: /waermepumpe/warmwasser
+      hold_action:
+        action: navigate
+        navigation_path: /waermepumpe/warmwasser
+      grid_options:
+        columns: full
     - type: entities
       title: Bedienung
       show_header_toggle: false
@@ -1459,6 +1492,126 @@ views:
         |---|---:|---:|
         {% for i in range(24) %}{% set a = (p[i]|float(0))/10 %}{% set b = (v[i]|float(0))/10 %}{% if a > 0 or b > 0 %}| {{ '%02d' % i }} | {{ a }} kWh | {{ b }} kWh |
         {% endif %}{% endfor %}
+      grid_options:
+        columns: full
+- title: Zeitprogramm
+  path: zeitprogramm
+  icon: mdi:calendar-clock
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    column_span: 2
+    cards:
+    - type: custom:avarma-zeitprogramm
+      entity: sensor.wp_zeitprogramm
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: entities
+      title: Freigabe
+      show_header_toggle: false
+      entities:
+      - entity: text.wp_code_eingeben
+        name: Code eingeben
+      - entity: switch.wp_benutzer_freigabe
+        name: Benutzer-Freigabe (Schalter oder Code 99)
+      - entity: switch.wp_techniker_freigabe
+        name: Techniker-Freigabe
+      grid_options:
+        columns: full
+    - type: custom:avarma-param-card
+      title: Warmwasser
+      werk_title: Werk (9 kW)
+      entities:
+      - entity: number.wp_set_p63_warmwasserfunktion
+        name: P63 · Warmwasserfunktion
+        werk: '1'
+      grid_options:
+        columns: full
+    - type: markdown
+      content: '**P63 Warmwasserfunktion** – 0 = kein Warmwasserspeicher, 1 = Warmwasserbereitung aktiv. Nur auf 1 stellen, wenn ein Speicher mit Fühler und 3-Wege-Ventil angeschlossen ist. Mit 1 sind im Zeitprogramm die Warmwasser-Aktionen wählbar, und der Reiter **Warmwasser** erscheint (nach spätestens einer Minute neu laden).'
+      grid_options:
+        columns: full
+- title: Warmwasser
+  path: warmwasser
+  icon: mdi:water-boiler
+  type: sections
+  max_columns: 3
+  avarma_wenn: ww
+  sections:
+  - type: grid
+    column_span: 2
+    cards:
+    - type: custom:avarma-warmwasser
+      entity: sensor.wp_warmwasser
+      grid_options:
+        columns: full
+    - type: custom:avarma-ww-verlauf
+      titel: Speicher – Verlauf
+      speicher: sensor.wp_warmwasser_tdhw
+      soll: sensor.wp_warmwasser_soll
+      ventil: binary_sensor.wp_ausgang_ventil_g1
+      legionellen: binary_sensor.wp_legionellenschaltung_aktiv
+      ladezeit: sensor.wp_warmwasser_ladezeit_heute
+      ladungen: sensor.wp_warmwasser_ladungen_heute
+      grid_options:
+        columns: full
+  - type: grid
+    cards:
+    - type: entities
+      title: Freigabe
+      show_header_toggle: false
+      entities:
+      - entity: text.wp_code_eingeben
+        name: Code eingeben
+      - entity: switch.wp_benutzer_freigabe
+        name: Benutzer-Freigabe (Schalter oder Code 99)
+      - entity: switch.wp_techniker_freigabe
+        name: Techniker-Freigabe
+      grid_options:
+        columns: full
+    - type: custom:avarma-param-card
+      title: Warmwasser-Einstellungen
+      werk_title: Werk (9 kW)
+      entities:
+      - entity: number.wp_set_p04_warmwasser_soll
+        name: P04 · Warmwasser-Soll
+        werk: '45'
+      - entity: number.wp_set_p07_hysterese_warmwasser
+        name: P07 · Hysterese Warmwasser
+        werk: '5'
+      - entity: number.wp_set_p23_e_heizung_ww_start_unter
+        name: 'P23 · E-Heizung WW: Start unter'
+        werk: '0'
+      - entity: number.wp_set_p10_legionellen_intervall
+        name: 'P10 · Legionellen: Intervall'
+        werk: '7'
+      - entity: number.wp_set_p11_legionellen_startzeit
+        name: 'P11 · Legionellen: Startzeit'
+        werk: '23'
+      - entity: number.wp_set_p12_legionellen_dauer
+        name: 'P12 · Legionellen: Dauer'
+        werk: '10'
+      - entity: number.wp_set_p13_legionellen_temperatur
+        name: 'P13 · Legionellen: Temperatur'
+        werk: '70'
+      - entity: number.wp_set_p14_legionellen_modus
+        name: 'P14 · Legionellen: Modus'
+        werk: '2'
+      grid_options:
+        columns: full
+    - type: markdown
+      content: |-
+        **P04 Warmwasser-Soll** – Zieltemperatur des Warmwasserspeichers. Der Kompressor heizt höchstens bis P35, darüber nur die E-Heizung.
+        **P07 Hysterese Warmwasser** – Einschalt-Differenz für die Warmwasserbereitung.
+        **P23 E-Heizung WW: Start unter** – Unter dieser Außentemperatur darf die Zusatzheizung (E1) beim Warmwasser zuschalten.
+        **P10 Legionellen: Intervall** – Alle wie viele Tage die Legionellenschaltung läuft.
+        **P11 Legionellen: Startzeit** – Uhrzeit (Stunde) des Legionellenprogramms.
+        **P12 Legionellen: Dauer** – Haltezeit auf Legionellentemperatur.
+        **P13 Legionellen: Temperatur** – Zieltemperatur der Legionellenschaltung.
+        **P14 Legionellen: Modus** – 0 = automatisch, 1 = manuell, 2 = ungültig (aus).
       grid_options:
         columns: full
 - title: PV

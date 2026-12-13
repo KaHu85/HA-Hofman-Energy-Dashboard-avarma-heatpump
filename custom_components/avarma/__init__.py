@@ -19,7 +19,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_BATTERY_INVERT, CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_OUTDOOR_SENSOR, CONF_PAGES, CONF_PAGES_KNOWN, CONF_PROTOCOL, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_WEATHER, DEFAULT_SCAN, DOMAIN, PLATFORMS,
+    CONF_AUSSEN_ANZEIGE, CONF_BATTERY_INVERT, CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_OUTDOOR_SENSOR, CONF_PAGES, CONF_PAGES_KNOWN, CONF_PROTOCOL, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_WEATHER, DEFAULT_SCAN, DOMAIN, PLATFORMS,
     STATIC_URL,
 )
 from .coordinator import AvarmaCoordinator
@@ -374,20 +374,58 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.async_create_task(coord.async_uebergang_tick())
 
     entry.async_on_unload(async_track_time_interval(hass, _regelung, timedelta(minutes=5)))
+
+    @callback
+    def _zeitprogramm(now) -> None:
+        hass.async_create_task(coord.async_zp_minute(now))
+
+    entry.async_on_unload(async_track_time_change(hass, _zeitprogramm, second=5))  # jede Minute
+    hass.async_create_task(coord.async_zp_nachholen("nach Neustart"))
+    _aktionen_registrieren(hass)
     hass.async_create_task(coord.async_regelung_tick())
     hass.async_create_task(coord.async_uebergang_tick())
     if d.get(CONF_DASHBOARD, True):
+        from .params import addr
         from .dashboard import FILE, async_register_dashboard, async_remove_dashboard, kurznamen, mess_regeln, write_filtered
 
-        try:  # nur die in den Optionen gewählten Seiten
+        def _schreiben(ww: bool):
+            """Im Event-Loop vorbereiten (Registry), schreiben im Executor."""
             xs = coord.ext_cfg("strom")
             mess = mess_regeln(xs is not None, coord.ext("waerme"), coord.ampere_entity, coord.vergleich)
-            fname = await hass.async_add_executor_job(write_filtered, hass, d.get(CONF_PAGES), d.get(CONF_PAGES_KNOWN),
-                                                        d.get(CONF_WEATHER), kurznamen(hass, entry.entry_id), mess,
-                                                        bool(d.get(CONF_OUTDOOR_SENSOR)), coord.abtau_abziehen)
+            return hass.async_add_executor_job(write_filtered, hass, d.get(CONF_PAGES), d.get(CONF_PAGES_KNOWN), d.get(CONF_WEATHER),
+                                               kurznamen(hass, entry.entry_id), mess, bool(d.get(CONF_OUTDOOR_SENSOR)),
+                                               coord.abtau_abziehen, bool(d.get(CONF_AUSSEN_ANZEIGE)), ww)
+
+        ww_stand = [coord.u(addr(63)) != 0]  # P63 unbekannt (Parameter noch nicht gelesen) → Seite erst einmal zeigen
+        try:  # nur die in den Optionen gewählten Seiten
+            fname = await _schreiben(ww_stand[0])
         except Exception:  # noqa: BLE001
             _LOGGER.warning("Gefiltertes Dashboard nicht erzeugt – zeige alle Seiten", exc_info=True)
             fname = FILE
+
+        @callback
+        def _p63_geaendert() -> None:
+            """Warmwasser an der WP bekannt geworden bzw. umgestellt → Dashboard-Datei neu (Seite „Warmwasser“ ein/aus).
+            Lovelace liest eine geänderte YAML-Datei beim nächsten Öffnen selbst neu ein."""
+            p63 = coord.u(addr(63))
+            if p63 is None or (p63 != 0) == ww_stand[0] or fname == FILE:
+                return
+            ww_stand[0] = p63 != 0
+
+            async def _neu() -> None:
+                try:
+                    await _schreiben(ww_stand[0])
+                except Exception:  # noqa: BLE001
+                    _LOGGER.warning("Dashboard nach Änderung von P63 nicht neu geschrieben", exc_info=True)
+
+            hass.async_create_task(_neu())
+
+        @callback
+        def _p63_minute(_now) -> None:  # @callback: läuft im Event-Loop (eine Lambda liefe im Thread-Pool)
+            _p63_geaendert()
+
+        entry.async_on_unload(async_track_time_interval(hass, _p63_minute, timedelta(minutes=1)))
+        _p63_geaendert()
         if async_register_dashboard(hass, fname):
             entry.async_on_unload(lambda: async_remove_dashboard(hass))
     entry.async_on_unload(entry.add_update_listener(_reload))
@@ -396,6 +434,50 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+def _aktionen_registrieren(hass: HomeAssistant) -> None:
+    """Aktionen für die Zeitprogramm-Karte und eigene Automationen (ohne Code-Freigabe, mit Logbuch und Schreibzähler)."""
+    import voluptuous as vol
+
+    from homeassistant.exceptions import HomeAssistantError
+
+    from .const import MODES, REG_MODE, REG_ON
+
+    if hass.services.has_service(DOMAIN, "zeitprogramm_setzen"):
+        return
+
+    def _coord():
+        cs = list((hass.data.get(DOMAIN) or {}).values())
+        if not cs:
+            raise HomeAssistantError("Avarma ist nicht geladen")
+        return cs[0]
+
+    async def zeitprogramm_setzen(call) -> None:
+        await _coord().async_zp_setzen(call.data.get("aktiv"), call.data.get("eintraege"))
+
+    async def betriebsart_setzen(call) -> None:
+        c, name = _coord(), call.data["betriebsart"]
+        wert = next((k for k, v in MODES.items() if v == name), None)
+        if wert is None:
+            raise HomeAssistantError(f"Unbekannte Betriebsart „{name}“")
+        if c.u(REG_MODE) != wert:
+            await c.async_write(REG_MODE, wert, wer="Aktion")
+            from homeassistant.components import logbook
+            logbook.async_log_entry(hass, "Wärmepumpe", f"Betriebsart auf {name} gesetzt (Aktion)", DOMAIN)
+
+    async def ein_aus(call) -> None:
+        c, ein = _coord(), bool(call.data["ein"])
+        if c.u(REG_ON) != int(ein):
+            await c.async_write(REG_ON, int(ein), wer="Aktion")
+            from homeassistant.components import logbook
+            logbook.async_log_entry(hass, "Wärmepumpe", "Wärmepumpe " + ("ein" if ein else "aus") + "geschaltet (Aktion)", DOMAIN)
+
+    hass.services.async_register(DOMAIN, "zeitprogramm_setzen", zeitprogramm_setzen, schema=vol.Schema(
+        {vol.Optional("aktiv"): cv.boolean, vol.Optional("eintraege"): list}))
+    hass.services.async_register(DOMAIN, "betriebsart_setzen", betriebsart_setzen, schema=vol.Schema(
+        {vol.Required("betriebsart"): vol.In(["Heizen", "Heizen + Warmwasser", "Warmwasser"])}))
+    hass.services.async_register(DOMAIN, "ein_aus", ein_aus, schema=vol.Schema({vol.Required("ein"): cv.boolean}))
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

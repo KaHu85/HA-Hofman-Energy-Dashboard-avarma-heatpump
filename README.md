@@ -15,13 +15,29 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 | Hauptplatine, Software (Register 4353 / 4615) | 1518 |
 | Display-Software (Register 4616) | wird nicht über Modbus gemeldet (0) |
 | Modbus | RTU, 9600 8N1, Slave 1, über COMM3 |
-| Home Assistant | Core 2026.2 auf Raspberry Pi 5 |
+| Home Assistant | Core 2026.12 auf Raspberry Pi 5 |
 
 > ⚠️ **Getestet nur an meiner Avarma 9 kW, Version 3 (V03).** Ältere Modelle (V01/V02) und andere Leistungsgrößen können leicht abweichen – bei den Wertebereichen einzelner Parameter (z. B. Raum-Soll, Heizkurve, Druckwerte bar statt MPa, E-Heizung, Estrichtrocknung, Heizgrenze) sind Unterschiede zur Anleitung von 2024 belegt, und höhere Parameter (ab P116) sowie Zusatzregister gibt es bei älteren Ständen eventuell nicht. **Vergleiche vor dem ersten Ändern alle Parameter mit dem Original-Display deiner Wärmepumpe** (Nummer, Bedeutung, Wert und Bereich). Stimmt etwas nicht überein, dort nichts schreiben – falsche Werte können die Wärmepumpe beschädigen.
 >
 > Andere Leistungsgrößen und Softwarestände sollten mit demselben Regler ähnlich funktionieren, sind aber **nicht getestet**. Deine Werte siehst du nach der Installation im Dashboard unter **Diagnose** („WP Software Platine“). Über Rückmeldungen mit Modell und Softwarestand freue ich mich.
 
 > 🤖 **Komplett mit [Claude](https://claude.ai) (Anthropic) erstellt.** Registeranalyse, Home-Assistant-Integration, Dashboard, Display-Nachbau, Parameterliste und diese Anleitung sind im Dialog mit Claude entstanden. Getestet und abgeglichen an der echten Anlage.
+
+### Neu in 1.3.7
+
+- **Zeitprogramm (Schaltuhr):** neuer Reiter mit Knopf auf der Startseite. Zu festen Uhrzeiten und Wochentagen schaltet Home Assistant die Betriebsart (**Heizen**, **Heizen + Warmwasser**, **Warmwasser**) oder die Wärmepumpe **aus/ein**. Das ersetzt die Zeitsteuerung am Display, die beim Umschalten hängen bleiben kann. Siehe [Zeitprogramm](#zeitprogramm).
+  - Schaltzeiten lassen sich einzeln aktivieren und deaktivieren. Hinweise je Zeile zeigen doppelte Einträge, Widersprüche, „Ein“ ohne „Aus“ und „Aus“ ohne „Ein“.
+  - Nach jedem Schalten liest die Integration nach, ob die WP den Wert übernommen hat. Sonst steht im Logbuch „von der WP nicht übernommen“, z. B. „Heizen + Warmwasser“ bei P63 = 0.
+  - **Schutzregeln:** Eine laufende Warmwasser-Ladung oder Legionellenschaltung wird bis zu 60 min abgewartet. „Wärmepumpe aus“ wird unter 0 °C außen nicht ausgeführt. Es gibt eine Warnung, wenn die Legionellen-Startzeit (P11) in eine Zeit ohne Warmwasser fällt.
+  - Neue Aktionen für eigene Automationen: `avarma.zeitprogramm_setzen`, `avarma.betriebsart_setzen` und `avarma.ein_aus`.
+  - Die Warmwasser-Funktion P63 ist im Reiter einstellbar. Kühlen ist bewusst nicht dabei.
+- **Warmwasser (Beta):** eigener Reiter, nur sichtbar bei **P63 = 1**. Siehe [Warmwasser](#warmwasser-beta).
+  - Hydraulisches Schema: Das 3-Wege-Ventil G1 schaltet sichtbar zwischen Heizung und Speicher, der Fluss ist animiert. Die Farbe des Speichers richtet sich nach Soll und Hysterese (blau = kalt, rot = warm). Legionellenschaltung und Heizstab E1 werden angezeigt.
+  - Rechts die Einstellungen P04, P07, P23 und P10–P14.
+  - Darunter ein Speicher-Verlauf von 2 Tagen bis 1 Jahr, mit Zoom, und Zähler für Ladungen und Ladezeit pro Tag.
+  - ⚠️ An einer Anlage mit Speicher noch **nicht getestet** (meine Anlage hat keinen). Rückmeldungen sind sehr willkommen.
+- **Nachtmodus dauerhaft:** Steht der Nachtmodus rund um die Uhr (P15 = P16), zählt das als Normalbetrieb. Die eigene Regelung lernt dann normal weiter, „Nachtmodus wirksam“ zeigt „an“.
+- **Zwangsabtauung per Knopf:** unter „Wärmepumpe EIN / AUS“. Der Knopf schreibt den Steuerbefehl Register 4103 = 1 (kein Technikerparameter) und zeigt den Fortschritt. Er ist gesperrt, wenn die WP aus ist oder kühlt, während einer Abtauung, 30 min nach jeder Abtauung und nach 2 Zwangsabtauungen in 3 h. Die WP kann die Abtauung trotzdem ablehnen, z. B. bei warmer Lamelle.
 
 ### Neu in 1.3.6
 
@@ -356,6 +372,31 @@ Neben jedem Eingabefeld steht in der Spalte **„Werk (Modell)“** der Werkswer
 Die komplette Liste mit Adressen, Bereichen und Erklärungen steht in **[docs/parameter.md](docs/parameter.md)**, alle Register in **[docs/register.md](docs/register.md)**.
 
 <br clear="right">
+
+### Zeitprogramm
+
+Im Reiter **Zeitprogramm** legst du Schaltzeiten an: Uhrzeit, Wochentage und Aktion (Heizen, Heizen + Warmwasser, Warmwasser, Wärmepumpe aus, Wärmepumpe ein). Geschaltet wird nach der Uhr von Home Assistant. Die Zeitsteuerung am Display brauchst du dafür nicht.
+
+- **Beim Start nachholen:** Nach einem Neustart oder dem Einschalten des Programms setzt die Integration den Stand, der gerade gelten sollte.
+- **„Aus“ und „Ein“ gehören zusammen:** „Wärmepumpe ein“ ist nur sinnvoll nach einem „Aus“. Sonst schaltet es die WP auch nach einem manuellen Ausschalten wieder ein, die Zeile wird dann markiert.
+- **Warmwasser:** „Heizen“ und „Aus“ sperren das Laden des Speichers. Lädt der Speicher gerade oder läuft die Legionellenschaltung, wartet das Programm bis zu 60 min.
+- **Frost:** „Wärmepumpe aus“ wird unter 0 °C außen (Außenfühler der WP) nicht ausgeführt.
+- Jede Schaltung steht im Logbuch und im Schreibzähler (Herkunft „Zeitprogramm“).
+
+### Warmwasser (Beta)
+
+Der Reiter erscheint nur, wenn die Warmwasser-Funktion aktiv ist (**P63 = 1**). Ändert sich P63, baut die Integration das Dashboard innerhalb einer Minute neu.
+
+- **Oben** steht der Zustand: lädt, warm, wartet, gesperrt (laut Zeitprogramm) oder Legionellenschaltung.
+- **Schema:** zeigt, wohin das 3-Wege-Ventil G1 gerade schaltet, Vorlauf und Rücklauf, die Pumpe und den Heizstab E1. Die Farbe des Speichers: ab dem Einschaltpunkt (P04 − P07) hellrot, am Soll rot, darüber dunkelrot; 5 K unter dem Einschaltpunkt hellblau, 10 K darunter blau, sehr kalt dunkelblau.
+- **Rechts** die Einstellungen: Soll P04, Hysterese P07, E-Heizung P23, Legionellen P10–P14.
+- **Verlauf:** bis 7 Tage genau (Speicher, Soll, Ventil, Legionellen), darüber aus der Langzeitstatistik von Home Assistant (Mittel mit Min/Max, Ladezeit pro Tag).
+
+> ⚠️ Dieser Teil ist noch an keiner Anlage mit Speicher getestet. Ob Laden, Legionellenschaltung und Heizstab richtig erkannt werden, ist noch offen, bitte melden.
+
+### Zwangsabtauung
+
+Der Knopf **Zwangsabtauung** unter „Wärmepumpe EIN / AUS“ startet eine Abtauung (Register 4103 = 1). An der getesteten Anlage beginnt sie nach etwa 10 s. Der Knopf zeigt „gestartet“, „läuft“ (mit Fortschritt nach der üblichen Abtaudauer) und „beendet“. Gesperrt ist er, wenn die WP aus ist oder kühlt, während einer Abtauung, 30 min nach jeder Abtauung und nach 2 Zwangsabtauungen in 3 h.
 
 ### Vorlauf-Tacho
 

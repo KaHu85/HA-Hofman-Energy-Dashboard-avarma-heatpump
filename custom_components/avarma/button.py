@@ -79,6 +79,18 @@ class FaultReset(AvarmaEntity, ButtonEntity):
         logbook.async_log_entry(self.hass, "Wärmepumpe", "Fehler quittiert", DOMAIN, self.entity_id)
 
 
+class ZwangsAbtauung(AvarmaEntity, ButtonEntity):
+    """Zwangsabtauung (Register 4103) – mit Sperren (siehe coordinator.zwang_status); Zustand für die Knopf-Karte als Attribute."""
+    _attr_icon = "mdi:snowflake-melt"
+
+    @property
+    def extra_state_attributes(self):
+        return self.coordinator.zwang_status()
+
+    async def async_press(self) -> None:
+        await self.coordinator.async_zwangsabtauung()
+
+
 class ClockSet(AvarmaEntity, ButtonEntity):
     _attr_icon = "mdi:clock-edit"
 
@@ -88,4 +100,6 @@ class ClockSet(AvarmaEntity, ButtonEntity):
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     c = hass.data[DOMAIN][entry.entry_id]
-    add([FaultReset(c, "fehler_reset", "Fehler quittieren"), ClockSet(c, "uhr_stellen", "Uhr stellen")])
+    zw = ZwangsAbtauung(c, "zwangsabtauung", "Zwangsabtauung starten")
+    zw.pin("button.wp_zwangsabtauung")
+    add([FaultReset(c, "fehler_reset", "Fehler quittieren"), ClockSet(c, "uhr_stellen", "Uhr stellen"), zw])

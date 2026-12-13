@@ -16,6 +16,7 @@ from .const import (
     CONF_BATTERY_INVERT,
     CONF_MODELL,
     CONF_OUTDOOR_SENSOR,
+    CONF_AUSSEN_ANZEIGE,
     CONF_PAGES,
     CONF_PAGES_KNOWN,
     PAGES_V1,
@@ -155,6 +156,7 @@ class AvarmaOptionsFlow(OptionsFlow):
             vol.Optional(CONF_PV_SENSOR, description={"suggested_value": _liste(o.get(CONF_PV_SENSOR))}): LEISTUNG_N,
             vol.Optional(CONF_OUTDOOR_SENSOR, description={"suggested_value": o.get(CONF_OUTDOOR_SENSOR)}):
                 selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature")),
+            vol.Required(CONF_AUSSEN_ANZEIGE, default=o.get(CONF_AUSSEN_ANZEIGE, False)): bool,
             vol.Optional(CONF_ROOM_SENSORS, description={"suggested_value": o.get(CONF_ROOM_SENSORS)}):
                 selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature", multiple=True)),
             vol.Optional(CONF_WEATHER, description={"suggested_value": o.get(CONF_WEATHER) if CONF_WEATHER in o

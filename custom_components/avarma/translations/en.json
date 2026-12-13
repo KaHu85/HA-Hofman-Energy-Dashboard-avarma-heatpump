@@ -49,6 +49,7 @@
           "battery_invert": "Battery sensor counts the other way round (+ = discharging, e.g. some hybrid inverters)",
           "pv_sensor": "PV power (W, optional; several, e.g. inverters or strings, are added up) – the heat pump then gets grid, battery and PV in the same proportion as the whole house, empty = grid first",
           "outdoor_sensor": "Own outdoor sensor (optional) – instead of the heat pump sensor for own control and heat demand",
+          "aussen_anzeigen": "Show own outdoor sensor on the start page too (display and main view) instead of the heat pump's sensor",
           "room_sensors": "Room sensors for own control (one or more, the mean is used)",
           "weather_entity": "Weather with hourly forecast (optional) – for the forecast block of the control and preloading before frost"
         },
@@ -98,6 +99,42 @@
         "wp": "Internal from the heat pump",
         "sensor": "Own sensor",
         "fest": "Fixed value"
+      }
+    }
+  },
+  "services": {
+    "zeitprogramm_setzen": {
+      "name": "Set schedule",
+      "description": "Save or enable/disable the heat pump's time schedule.",
+      "fields": {
+        "aktiv": {
+          "name": "Active",
+          "description": "Enable or disable the schedule."
+        },
+        "eintraege": {
+          "name": "Switching times",
+          "description": "List of zeit (HH:MM), tage (0 = Mon … 6 = Sun), aktion (heizen, heizen_ww, ww, aus, ein) and aktiv."
+        }
+      }
+    },
+    "betriebsart_setzen": {
+      "name": "Set operating mode",
+      "description": "Set the heat pump's operating mode (no unlock code needed, e.g. for your own automations).",
+      "fields": {
+        "betriebsart": {
+          "name": "Operating mode",
+          "description": "Heizen, Heizen + Warmwasser or Warmwasser."
+        }
+      }
+    },
+    "ein_aus": {
+      "name": "Heat pump on/off",
+      "description": "Switch the heat pump on or off (no unlock code needed).",
+      "fields": {
+        "ein": {
+          "name": "On",
+          "description": "On = switch on, off = switch off."
+        }
       }
     }
   }

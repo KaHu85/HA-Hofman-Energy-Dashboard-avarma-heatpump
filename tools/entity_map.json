@@ -470,5 +470,10 @@
  "waerme_jahr_wp": "sensor.wp_warme_jahr_wp_zahler",
  "waerme_monat_disp": "sensor.wp_warme_monat_display",
  "waermeleistung": "sensor.wp_thermische_leistung",
- "ww_soll": "sensor.wp_warmwasser_soll"
+ "ww_soll": "sensor.wp_warmwasser_soll",
+ "zeitprogramm": "sensor.wp_zeitprogramm",
+ "warmwasser": "sensor.wp_warmwasser",
+ "ww_ladungen_heute": "sensor.wp_warmwasser_ladungen_heute",
+ "ww_ladezeit_heute": "sensor.wp_warmwasser_ladezeit_heute",
+ "zwangsabtauung": "button.wp_zwangsabtauung"
 }

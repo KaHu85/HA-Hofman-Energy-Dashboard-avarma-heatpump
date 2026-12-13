@@ -48,6 +48,7 @@
           "battery_invert": "Akku-Sensor zählt umgekehrt (+ = Entladen, z. B. manche Hybrid-Wechselrichter)",
           "pv_sensor": "PV-Leistung (W, optional; mehrere, z. B. Wechselrichter oder Strings, werden addiert) – dann bekommt die WP Netz, Akku und PV anteilig wie das ganze Haus, leer = Netz zuerst",
           "outdoor_sensor": "Eigener Außenfühler (optional) – statt des WP-Fühlers für eigene Regelung und Heizwärmebedarf",
+          "aussen_anzeigen": "Eigenen Außenfühler auch auf der Startseite anzeigen (Display und Hauptbild) statt des WP-Fühlers",
           "room_sensors": "Raumfühler für die eigene Regelung (einer oder mehrere, gerechnet wird mit dem Mittelwert)",
           "weather_entity": "Wetter mit Stundenprognose (optional) – für den Prognose-Baustein der Regelung und das Vorladen vor Frost"
         },
@@ -97,6 +98,42 @@
         "wp": "Internal from the heat pump",
         "sensor": "Own sensor",
         "fest": "Fixed value"
+      }
+    }
+  },
+  "services": {
+    "zeitprogramm_setzen": {
+      "name": "Set schedule",
+      "description": "Save or enable/disable the heat pump's time schedule.",
+      "fields": {
+        "aktiv": {
+          "name": "Active",
+          "description": "Enable or disable the schedule."
+        },
+        "eintraege": {
+          "name": "Switching times",
+          "description": "List of zeit (HH:MM), tage (0 = Mon … 6 = Sun), aktion (heizen, heizen_ww, ww, aus, ein) and aktiv."
+        }
+      }
+    },
+    "betriebsart_setzen": {
+      "name": "Set operating mode",
+      "description": "Set the heat pump's operating mode (no unlock code needed, e.g. for your own automations).",
+      "fields": {
+        "betriebsart": {
+          "name": "Operating mode",
+          "description": "Heizen, Heizen + Warmwasser or Warmwasser."
+        }
+      }
+    },
+    "ein_aus": {
+      "name": "Heat pump on/off",
+      "description": "Switch the heat pump on or off (no unlock code needed).",
+      "fields": {
+        "ein": {
+          "name": "On",
+          "description": "On = switch on, off = switch off."
+        }
       }
     }
   }

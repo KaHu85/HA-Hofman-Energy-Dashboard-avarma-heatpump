@@ -40,7 +40,8 @@ KOMP_DELAY_OFF = 45  # s, wie früher delay_off der Template-Binärsensors
 # Zähler, die beim ersten Start aus dem Recorder (alte Utility-Meter) übernommen werden
 ADDR_NAME = {addr(x[0]): f"P{x[0]:02d}" for x in PARAMS}
 ADDR_NAME.update({_const.REG_CLOCK_DATE: "Uhr", _const.REG_CLOCK_TIME: "Uhr", _const.REG_MODE: "Betriebsart",
-                  _const.REG_ON: "Ein/Aus", _const.REG_FAULT_RESET: "Fehler-Reset"})
+                  _const.REG_ON: "Ein/Aus", _const.REG_FAULT_RESET: "Fehler-Reset",
+                  _const.REG_FORCE_DEFROST: "Zwangsabtauung"})
 
 STARTS_PERIODS = {"heute": "day", "woche": "week", "monat": "month", "jahr": "year"}
 ENERGY_ACC = {f"{src}_{p}": (src, p) for src in ("waerme", "strom") for p in ("week", "month", "year")}
@@ -69,6 +70,9 @@ SH_OK_UEBER = 1.0  # „zu viel“-Zeichen (Unterkühlung, Heißgas, TH − TOut
 DROSSEL_SH = 3.0   # Unterkühlung > 10 K + Überhitzung > Soll + 3 K + Ventil meist auf P64 → „Ventil drosselt“
 EEV_MITTE_UEBER_P64 = 28  # Füllmengen-Grafik: Mitte der Ventil-Skala = P64 + 30 (Grenze „zu viel“ liegt bei P64 + 2)
 SNAP_S = 180  # Abstand der Momentaufnahmen im Füllmengen-Verlauf
+ZWANG_ABSTAND_S = 30 * 60      # Zwangsabtauung frühestens so lange nach dem Ende jeder Abtauung
+ZWANG_MAX, ZWANG_FENSTER_S = 2, 3 * 3600  # höchstens 2 Zwangsabtauungen in 3 Stunden
+ZWANG_WARTE_S = 4 * 60         # so lange auf den Beginn der Abtauung warten, sonst „nicht gestartet“
 RAUM_STILL_S = 4 * 3600  # Raumfühler gilt als ausgefallen, wenn er so lange nichts gemeldet hat (manche melden nur bei Änderung: 3 h Lücke gesehen)
 RAUM_MELDEN_S = 15 * 60  # erst melden, wenn der Ausfall so lange dauert
 HZ_RUHIG_S, HZ_RUHIG_SPANNE = 600, 4  # Füllmengen-Proben nur, wenn die Frequenz 10 min lang höchstens 4 Hz schwankt
@@ -462,6 +466,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         running = self.compressor_running
         acc = self.acc
         old = acc.get("init_old") or {}
+        self._track_abtauung(ts)
 
         # Laufzeit heute (Sekunden)
         day = period_key("day", now)
@@ -511,6 +516,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self._track_bereiche(now, ts)
         self._track_abtau_waerme(now, ts)
         self._track_heizstab(now, ts)
+        self._track_ww(now, ts)
         for kind in ("waerme", "strom", "ren"):
             src = self.energy_today(kind)
             if src is None:
@@ -809,6 +815,92 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         v = self.u(addr(117 + n))
         return 0.0 if not v else v / 10
 
+    # ------------------------------------------------------------ Warmwasser
+    @property
+    def ww_laedt(self) -> bool | None:
+        """Lädt die WP gerade den Speicher? Betrieb laut WP „Warmwasser“ (4612 = 1) oder Ventil G1 (Warmwasser) offen."""
+        b, aus = self.u(4612), self.u(_const.REG_OUTPUTS)
+        if b is None and aus is None:
+            return None
+        return b == 1 or bool((aus or 0) & (1 << 8))
+
+    def _track_ww(self, now: datetime, ts: float) -> None:
+        """Je Tag: Ladungen (Anzahl, Minuten, davon mit Heizstab E1) und Ende der letzten Legionellenschaltung."""
+        if self.u(addr(63)) != 1:
+            return
+        last, self._ww_ts = getattr(self, "_ww_ts", None), ts
+        w = self.acc.setdefault("ww", {})
+        tag = period_key("day", now)
+        if w.get("tag") != tag:
+            w.update(tag=tag, ladungen=0, minuten=0.0, e1_minuten=0.0)
+        laedt = bool(self.ww_laedt)
+        if laedt and not getattr(self, "_ww_alt", False):
+            w["ladungen"] = w.get("ladungen", 0) + 1
+            w["letzte_ladung"] = round(ts)
+        self._ww_alt = laedt
+        leg = bool((self.u(_const.REG_STATUS) or 0) & (1 << 8))
+        if getattr(self, "_leg_alt", False) and not leg:
+            w["letzte_legionellen"] = round(ts)
+        self._leg_alt = leg
+        if laedt and last is not None and 0 < ts - last <= 120:
+            w["minuten"] = round(w.get("minuten", 0.0) + (ts - last) / 60, 3)
+            if self.heizstab_an(1):
+                w["e1_minuten"] = round(w.get("e1_minuten", 0.0) + (ts - last) / 60, 3)
+
+    def ww_info(self) -> tuple[str, dict]:
+        """Zustand und Werte für den Reiter „Warmwasser“ (nur bei P63 = 1 sinnvoll)."""
+        from . import zeitprogramm as Z
+
+        p = lambda n, f=1: None if self.s(addr(n)) is None else round(self.s(addr(n)) * f, 1)  # noqa: E731
+        t = self.s(4367)
+        tdhw = None if t is None or t == -32768 else round(t / 10, 1)
+        soll, hyst = p(4), p(7, 0.1)
+        ab = None if soll is None or hyst is None else round(soll - hyst, 1)
+        leg = bool((self.u(_const.REG_STATUS) or 0) & (1 << 8))
+        laedt = bool(self.ww_laedt)
+        modus = self.u(REG_MODE)
+        hhmm = lambda ts_: None if not ts_ else dt_util.as_local(dt_util.utc_from_timestamp(ts_)).strftime("%d.%m. %H:%M")  # noqa: E731
+        # Warmwasser-Zeiten laut Zeitprogramm
+        ein = [e for e in self.zp.get("eintraege", []) if e["aktiv"]] if self.zp.get("aktiv") else []
+        fenster = [Z.text(e) for e in ein if e["aktion"] in Z.MIT_WW or e["aktion"] in Z.OHNE_WW]
+        frei_ab = None
+        if ein and modus not in (1, 3):
+            n = next(((t_, e) for t_, e in Z.faellig(ein, dt_util.now(), dt_util.now() + timedelta(days=8)) if e["aktion"] in Z.MIT_WW), None)
+            if n:
+                d = (n[0].date() - dt_util.now().date()).days
+                frei_ab = ("heute" if d == 0 else "morgen" if d == 1 else Z.TAGE[n[0].weekday()]) + " " + n[0].strftime("%H:%M")
+        if self.u(addr(63)) != 1:
+            st = "aus"
+        elif self.u(REG_ON) == 0:
+            st = "wp_aus"
+        elif leg:
+            st = "legionellen"
+        elif laedt:
+            st = "laedt"
+        elif modus not in (1, 3):
+            st = "gesperrt"
+        elif tdhw is not None and ab is not None and tdhw <= ab:
+            st = "wartet"
+        else:
+            st = "warm"
+        w = self.acc.get("ww") or {}
+        heute = w.get("tag") == period_key("day", dt_util.now())
+        TEXT = {"aus": "kein Speicher (P63 = 0)", "wp_aus": "Wärmepumpe aus", "legionellen": "Legionellenschaltung läuft", "laedt": "lädt",
+                "gesperrt": "gesperrt", "wartet": "wartet auf die Wärmepumpe", "warm": "Speicher warm"}
+        zust = (f"{tdhw:.1f} °C · ".replace(".", ",") if tdhw is not None else "") + TEXT[st]
+        return zust, {
+            "status": st, "tdhw": tdhw, "soll": soll, "hysterese": hyst, "laedt_ab": ab, "laedt": laedt, "legionellen_aktiv": leg,
+            "ventil_ww": bool((self.u(_const.REG_OUTPUTS) or 0) & (1 << 8)), "e1_an": self.heizstab_an(1),
+            "kompressor": self.compressor_running, "vorlauf": None if self.s(4366) is None else self.s(4366) / 10,
+            "ruecklauf": None if self.s(4365) is None else self.s(4365) / 10, "pumpe": bool((self.u(_const.REG_OUTPUTS) or 0) & (1 << 3)),
+            "betriebsart": _const.MODES.get(modus), "frei_ab": frei_ab, "fenster": fenster,
+            "ladungen_heute": w.get("ladungen", 0) if heute else 0, "minuten_heute": round(w.get("minuten", 0)) if heute else 0,
+            "e1_minuten_heute": round(w.get("e1_minuten", 0)) if heute else 0, "letzte_ladung": hhmm(w.get("letzte_ladung")),
+            "letzte_legionellen": hhmm(w.get("letzte_legionellen")),
+            "legionellen": {"modus": p(14), "intervall_tage": p(10), "startstunde": p(11), "dauer_min": p(12), "temperatur": p(13, 0.1)},
+            "warnungen": self.zp_info().get("warnungen", []), "e_heizung_ww_unter": p(23, 0.1),
+        }
+
     def _track_heizstab(self, now: datetime, ts: float) -> None:
         """Laufzeit (min) und Energie (kWh = Laufzeit × P118/P119) der Heizstäbe je Tag/Monat/Jahr. Die WP rechnet
         diese Energie mit P116 = 1 selbst in ihren Stromzähler ein – darum geht sie nicht in den Abgleich U × I."""
@@ -957,6 +1049,76 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             return None
         return {"aufreissen_75min": len(auf), "abstand_min": round(med, 1), "von_schritten": round(unten),
                 "auf_schritte": round(sorted(e[2] for e in auf)[len(auf) // 2])}
+
+    # ------------------------------------------------------------ Abtauung: Dauer merken, Zwangsabtauung
+    def _track_abtauung(self, ts: float) -> None:
+        """Beginn/Ende jeder Abtauung (Status-Bit 4): Dauern für den Fortschrittsbalken, Ende für die Sperre."""
+        an = bool((self.u(_const.REG_STATUS) or 0) & (1 << 4))
+        ab = self.acc.setdefault("abt", {"dauern": []})
+        if an and not ab.get("an_seit"):
+            ab["an_seit"] = round(ts)
+        elif not an and ab.get("an_seit"):
+            d = ts - ab.pop("an_seit")
+            ab["ende"] = round(ts)
+            if 60 <= d <= 30 * 60:
+                ab["dauern"] = (ab["dauern"] + [round(d)])[-20:]
+        z = self.acc.get("zwang") or {}
+        lauf = z.get("lauf")
+        if lauf:
+            if lauf["phase"] == "wartet":
+                if an:
+                    lauf.update(phase="laeuft", abtau_start=round(ts))
+                elif ts - lauf["start"] > ZWANG_WARTE_S:
+                    lauf.update(phase="nicht_gestartet", ende=round(ts))
+                    logbook.async_log_entry(self.hass, "Wärmepumpe", "Zwangsabtauung: Die WP hat nicht abgetaut", DOMAIN)
+            elif lauf["phase"] == "laeuft" and not an:
+                lauf.update(phase="fertig", ende=round(ts))
+                logbook.async_log_entry(self.hass, "Wärmepumpe", f"Zwangsabtauung beendet nach {round((ts - lauf['abtau_start']) / 60, 1)} min".replace(".", ","), DOMAIN)
+            elif lauf["phase"] in ("fertig", "nicht_gestartet") and ts - lauf.get("ende", ts) > 120:
+                z.pop("lauf")  # Ergebnis 2 min zeigen, dann wieder bereit
+
+    def zwang_status(self) -> dict:
+        """Zustand für den Knopf „Zwangsabtauung“: bereit oder gesperrt (mit Grund), laufend (Phase, Fortschritt)."""
+        jetzt = time.time()
+        ab = self.acc.get("abt") or {}
+        z = self.acc.get("zwang") or {}
+        starts = [t for t in z.get("starts", []) if t >= jetzt - ZWANG_FENSTER_S]
+        d = sorted(ab.get("dauern") or [300])
+        typ = d[len(d) // 2]
+        lauf = z.get("lauf")
+        out = {"typische_dauer_s": typ, "zwang_in_3h": len(starts), "max_in_3h": ZWANG_MAX, "phase": "bereit", "grund": None, "frei_ab": None}
+        if lauf:
+            out.update(phase=lauf["phase"], start=lauf["start"], abtau_start=lauf.get("abtau_start"))
+            return out
+        hhmm = lambda t: dt_util.as_local(dt_util.utc_from_timestamp(t)).strftime("%H:%M")  # noqa: E731
+        an = bool((self.u(_const.REG_STATUS) or 0) & (1 << 4))
+        if self.u(REG_ON) != 1:
+            out.update(phase="gesperrt", grund="Wärmepumpe ist aus")
+        elif self.u(REG_MODE) in (4, 5):
+            out.update(phase="gesperrt", grund="im Kühlbetrieb nicht möglich")
+        elif an:
+            out.update(phase="gesperrt", grund="Abtauung läuft gerade")
+        elif ab.get("ende") and jetzt - ab["ende"] < ZWANG_ABSTAND_S:
+            frei = ab["ende"] + ZWANG_ABSTAND_S
+            out.update(phase="gesperrt", grund=f"letzte Abtauung erst um {hhmm(ab['ende'])} beendet", frei_ab=hhmm(frei))
+        elif len(starts) >= ZWANG_MAX:
+            frei = starts[0] + ZWANG_FENSTER_S
+            out.update(phase="gesperrt", grund=f"schon {ZWANG_MAX}× in 3 Stunden – bleibt der Verdampfer vereist, liegt ein anderes Problem vor",
+                       frei_ab=hhmm(frei))
+        return out
+
+    async def async_zwangsabtauung(self) -> None:
+        st = self.zwang_status()
+        if st["phase"] != "bereit":
+            raise HomeAssistantError(f"Zwangsabtauung gesperrt: {st['grund']}" + (f" (wieder ab {st['frei_ab']})" if st.get("frei_ab") else ""))
+        await self.async_write(_const.REG_FORCE_DEFROST, 1, wer="Hand")
+        jetzt = round(time.time())
+        z = self.acc.setdefault("zwang", {})
+        z["starts"] = [t for t in z.get("starts", []) if t >= jetzt - ZWANG_FENSTER_S] + [jetzt]
+        z["lauf"] = {"phase": "wartet", "start": jetzt}
+        self._store.async_delay_save(lambda: self.acc, 5)
+        logbook.async_log_entry(self.hass, "Wärmepumpe", "Zwangsabtauung gestartet (von Hand)", DOMAIN)
+        self.async_update_listeners()
 
     def fuell_grenzen(self) -> dict[str, tuple[float, float]]:
         """Je Kennwert (Grenze „zu wenig“, Grenze „zu viel“) – dieselben wie in fuellung()."""
@@ -1386,6 +1548,163 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         return start <= h < ende if start < ende else (h >= start or h < ende)
 
     @property
+    def nacht_dauerhaft(self) -> bool:
+        """Nachtmodus rund um die Uhr: P17 = 1 und Start = Ende (P15 = P16). Die WP fährt dann ganztags leiser
+        (von Nutzern beobachtet). Für die Regelung ist das der Normalzustand – sie lernt dabei wie tagsüber;
+        nur ein zeitlich begrenztes Nachtfenster (`nacht`) pausiert das Lernen."""
+        an, start, ende = self.s(addr(17)), self.s(addr(15)), self.s(addr(16))
+        return an == 1 and start is not None and start == ende
+
+    # ------------------------------------------------------------ Zeitprogramm (Schaltuhr)
+    @property
+    def zp(self) -> dict[str, Any]:
+        return self.acc.setdefault("zp", {"aktiv": False, "eintraege": [], "log": []})
+
+    def _zp_log(self, text: str, ok: bool = True) -> None:
+        log = self.zp.setdefault("log", [])
+        log.append({"zeit": dt_util.now().strftime("%d.%m. %H:%M"), "text": text, "ok": ok})
+        del log[:-20]
+
+    async def async_zp_setzen(self, aktiv: bool | None = None, eintraege: list | None = None) -> None:
+        """Zeitprogramm speichern (Einträge und/oder Hauptschalter). Beim Einschalten wird der aktuell fällige Stand
+        nachgeholt, damit die WP gleich so läuft, wie es der Plan für jetzt vorsieht."""
+        from . import zeitprogramm as Z
+
+        zp = self.zp
+        if eintraege is not None:
+            try:
+                zp["eintraege"] = Z.pruefen(eintraege)
+            except (ValueError, TypeError) as err:
+                raise HomeAssistantError(f"Zeitprogramm nicht gespeichert: {err}") from err
+        war = zp.get("aktiv", False)
+        if aktiv is not None:
+            zp["aktiv"] = bool(aktiv)
+        zp["bis"] = time.time()
+        if aktiv is not None and aktiv != war:
+            self._zp_log("Zeitprogramm " + ("eingeschaltet" if aktiv else "ausgeschaltet"))
+            logbook.async_log_entry(self.hass, "Wärmepumpe", "Zeitprogramm " + ("eingeschaltet" if aktiv else "ausgeschaltet"), DOMAIN)
+        if zp["aktiv"] and (aktiv and not war or eintraege is not None):
+            await self.async_zp_nachholen("Plan für jetzt")
+        self._store.async_delay_save(lambda: self.acc, 5)
+        self.async_update_listeners()
+
+    async def async_zp_nachholen(self, grund: str) -> None:
+        """Je Register den zuletzt fälligen Schaltbefehl anwenden (beim Einschalten, nach Neustart)."""
+        from . import zeitprogramm as Z
+
+        if not self.zp.get("aktiv"):
+            return
+        for _reg, (t, e) in Z.letzter_stand(self.zp.get("eintraege", []), dt_util.now()).items():
+            await self._zp_ausfuehren(e, f"{grund} ({Z.TAGE[t.weekday()]} {t.strftime('%H:%M')})")
+
+    async def async_zp_minute(self, now: datetime) -> None:
+        """Jede Minute: fällige Schaltzeiten seit dem letzten Durchlauf ausführen (verpasst wird nichts, auch wenn ein
+        Durchlauf etwas später kommt)."""
+        from . import zeitprogramm as Z
+
+        zp = self.zp
+        jetzt = time.time()
+        bis = zp.get("bis") or jetzt
+        zp["bis"] = jetzt
+        if not zp.get("aktiv") or jetzt - bis > 3600:  # nach langer Pause nicht alles nachspielen (das macht das Nachholen)
+            zp.pop("warte", None) if not zp.get("aktiv") else None
+            return
+        w = zp.get("warte")
+        if w:
+            e = next((x for x in zp.get("eintraege", []) if x["id"] == w["id"]), None)
+            zp.pop("warte")
+            if e:
+                await self._zp_ausfuehren(e, w["grund"], aufschub_seit=w["seit"])
+        von = dt_util.as_local(dt_util.utc_from_timestamp(bis))
+        for t, e in Z.faellig(zp.get("eintraege", []), von, dt_util.as_local(dt_util.utc_from_timestamp(jetzt))):
+            await self._zp_ausfuehren(e, f"Schaltzeit {t.strftime('%H:%M')}")
+
+    def zp_blockiert(self) -> str | None:
+        """Läuft gerade eine Warmwasser-Ladung oder Legionellenschaltung? (dann nicht auf „ohne Warmwasser“ schalten)"""
+        if (self.u(_const.REG_STATUS) or 0) & (1 << 8):
+            return "Legionellenschaltung läuft"
+        if self.u(4612) == 1 and self.compressor_running:
+            return "Warmwasser wird gerade geladen"
+        return None
+
+    async def _zp_ausfuehren(self, e: dict, grund: str, aufschub_seit: float | None = None) -> None:
+        from . import zeitprogramm as Z
+
+        reg, wert, name = Z.AKTIONEN[e["aktion"]]
+        w = self.zp.get("warte")
+        if w and w["id"] != e["id"]:
+            alt = next((x for x in self.zp.get("eintraege", []) if x["id"] == w["id"]), None)
+            if alt is None or Z.AKTIONEN[alt["aktion"]][0] == reg:  # neuere Schaltung für dasselbe ersetzt die aufgeschobene
+                self.zp.pop("warte", None)
+        if e["aktion"] == "aus":  # Frostschutz der WP im Aus-Zustand nicht dokumentiert → bei Frost nicht ausschalten
+            t4 = self.s(4360)
+            if t4 is not None and t4 / 10 < Z.FROST_GRENZE:
+                self._zp_log(f"{grund}: {name} – nicht ausgeführt, außen {t4 / 10:.1f} °C (Frost)".replace(".", ","), ok=False)
+                return
+        if e["aktion"] in Z.OHNE_WW and self.u(addr(63)) == 1 and self.u(reg) != wert:
+            blk = self.zp_blockiert()
+            jetzt = time.time()
+            if blk and (aufschub_seit is None or jetzt - aufschub_seit < Z.AUFSCHUB_S):
+                if aufschub_seit is None:
+                    self._zp_log(f"{grund}: {name} – aufgeschoben, {blk}")
+                self.zp["warte"] = {"id": e["id"], "grund": grund, "seit": aufschub_seit or jetzt, "warum": blk}
+                return
+            if blk:
+                grund += f" (nach {round(Z.AUFSCHUB_S / 60)} min Aufschub trotz: {blk})"
+        ist = self.u(reg)
+        if ist is None:
+            self._zp_log(f"{grund}: {name} – keine Verbindung zur WP", ok=False)
+            return
+        if ist == wert:
+            self._zp_log(f"{grund}: {name} (war schon so)")
+            return
+        try:
+            await self.async_write(reg, wert, wer="Zeitprogramm")
+        except HomeAssistantError as err:
+            self._zp_log(f"{grund}: {name} – fehlgeschlagen ({err})", ok=False)
+            return
+        if self.u(reg) != wert:  # async_write liest nach – die WP kann einen Wert ablehnen (z. B. Warmwasser ohne Speicher)
+            warum = (" – Warmwasser ist an dieser WP aus (P63 = 0)" if e["aktion"] in ("heizen_ww", "ww", "kuehlen_ww")
+                     and self.u(addr(63)) == 0 else "")
+            self._zp_log(f"{grund}: {name} – von der WP nicht übernommen{warum}", ok=False)
+            logbook.async_log_entry(self.hass, "Wärmepumpe", f"Zeitprogramm: {name} von der WP nicht übernommen{warum}", DOMAIN)
+            return
+        self._zp_log(f"{grund}: {name}")
+        logbook.async_log_entry(self.hass, "Wärmepumpe", f"Zeitprogramm: {name} ({grund})", DOMAIN)
+        self._store.async_delay_save(lambda: self.acc, 5)
+
+    def zp_info(self) -> dict[str, Any]:
+        from . import zeitprogramm as Z
+
+        zp = self.zp
+        ein = zp.get("eintraege", [])
+        n = Z.naechste(ein, dt_util.now()) if zp.get("aktiv") else None
+        heute = dt_util.now().date()
+        def wann(t):
+            d = (t.date() - heute).days
+            return ("heute" if d == 0 else "morgen" if d == 1 else Z.TAGE[t.weekday()]) + " " + t.strftime("%H:%M")
+        p = lambda n, f=1: None if self.s(addr(n)) is None else round(self.s(addr(n)) * f, 1)  # noqa: E731
+        ww_ok = None if self.u(addr(63)) is None else self.u(addr(63)) == 1
+        lg = {"modus": p(14), "intervall_tage": p(10), "startstunde": p(11), "dauer_min": p(12), "temperatur": p(13, 0.1)}
+        warn = []
+        if ww_ok and lg["modus"] is not None and lg["modus"] != 2 and lg["startstunde"] is not None and zp.get("aktiv"):
+            tage = Z.legionellen_konflikt(ein, int(lg["startstunde"]))
+            if tage:
+                warn.append(f"Die Legionellenschaltung startet um {int(lg['startstunde']):02d}:00 – laut Zeitprogramm ist dann "
+                            f"{'täglich' if len(tage) == 7 else 'am ' + ', '.join(Z.TAGE[d] for d in tage)} kein Warmwasser erlaubt. "
+                            "Bitte ein Warmwasser-Fenster um diese Uhrzeit legen oder P11 verschieben.")
+        w = zp.get("warte")
+        return {"aktiv": bool(zp.get("aktiv")), "eintraege": [dict(e, text=Z.text(e)) for e in ein],
+                "ww": {"moeglich": ww_ok, "soll": p(4), "hysterese": p(7, 0.1), "legionellen": lg},
+                "warnungen": warn, "wartet": (f"{w['warum']} – Schaltung wird nachgeholt, sobald sie fertig ist (höchstens 60 min)" if w else None),
+                "frost": None if self.s(4360) is None else self.s(4360) / 10 < Z.FROST_GRENZE,
+                "naechste": f"{wann(n[0])} → {Z.AKTIONEN[n[1]['aktion']][2]}" if n else None,
+                "naechste_ts": n[0].timestamp() if n else None, "log": list(reversed(zp.get("log", [])[-10:])),
+                "aktionen": {k: v[2] for k, v in Z.AKTIONEN.items()}, "betriebsart": _const.MODES.get(self.u(REG_MODE)),
+                "ein": self.u(REG_ON) == 1 if self.u(REG_ON) is not None else None,
+                "warmwasser_moeglich": None if self.u(addr(63)) is None else self.u(addr(63)) == 1}
+
+    @property
     def rg(self) -> dict[str, Any]:
         return self.acc.setdefault("rg", {"on": False, "soll": 22.0, "max": 5.0, "lern": 0.0, "lern_ts": 0.0, "write_ts": 0.0})
 
@@ -1631,7 +1950,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         info = {"raum_mittel": room, "raum_3h": room3h, "raum_1h": room1h, "raum_soll": rg.get("soll", 22.0), "aussen_wp": t_wp,
                 "aussen_extern": self.outdoor_ext, "steigung": slope, "prognose_min": t_min, "grundwert": grund,
                 "grundwert_start": rg.get("base_start"), "lern_tagesmittel": [[t[0], round(t[1] / t[2], 1)] for t in rg.get("lern_tage", []) if t[2]],
-                "nacht": nacht, "nacht_vl_defizit": vl_defizit, "nacht_sperre": sperre,
+                "nacht": nacht, "nacht_dauerhaft": self.nacht_dauerhaft, "nacht_vl_defizit": vl_defizit, "nacht_sperre": sperre,
                 "nacht_ausgleich": bool(rg.get("nacht_ausgleich")), "nacht_ausgleich_k": nacht_k,
                 "raum": lern, "sonne": sonne, "vorladen": vor, "ziel": target, "p09": p09, "max": grenze,
                 "prognose": prog, "prognose_jetzt": prog_jetzt, "prognose_mittel": prog_mittel, "wetter": self.entry.options.get(CONF_WEATHER),
@@ -1708,6 +2027,8 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         elif nacht and rg.get("on") and str(info.get("status", "")).startswith(("aktiv", "Absenkbremse", "Takt")):
             info["status"] += (" · Nachtmodus: hebt nicht weiter an (Vorlauf erreicht sein Soll nicht)" if sperre
                                else " · Nachtmodus (Heizkurve lernen pausiert)")
+        elif self.nacht_dauerhaft and rg.get("on") and str(info.get("status", "")).startswith(("aktiv", "Absenkbremse", "Takt")):
+            info["status"] += " · Nachtmodus dauerhaft (P15 = P16): zählt als Normalbetrieb, die Regelung lernt normal"
         self.rg_info = info
         self.async_update_listeners()
 
