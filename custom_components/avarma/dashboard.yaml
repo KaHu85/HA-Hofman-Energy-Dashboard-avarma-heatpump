@@ -920,18 +920,34 @@ views:
         {% endif %}| 🔌 davon Netz | {{ state_attr(e, 'jetzt_netz_w') }} W |
         {% endif %}
         <small>{% if not ab %}Elektrische Leistung vom eigenen Zähler ({{ state_attr(e, 'quelle') }}). {% elif ab == 'eigener Zähler' %}Die WP meldet Spannung und Strom; U × I ist die Scheinleistung. Der Faktor gleicht sie laufend mit deinem eigenen Stromzähler ab, damit Watt und kWh zusammenpassen. {% else %}Die WP meldet Spannung und Strom; U × I ist die Scheinleistung. Der Faktor gleicht sie laufend mit dem Stromzähler der WP ab, damit Watt und kWh zusammenpassen. {% endif %}Thermisch: {{ state_attr(e, 'quelle_waerme') or 'Durchfluss × Spreizung (WP)' }}. {% if state_attr(e, 'aufteilung') == 'Netz zuerst' %}Herkunft wie bei den kWh: Netz zuerst, dann Akku, Rest PV.{% elif state_attr(e, 'aufteilung') %}Herkunft wie bei den kWh: anteilig – die WP bekommt Netz, Akku und PV im selben Verhältnis wie das ganze Haus.{% endif %}</small>
-    - type: tile
-      entity: binary_sensor.wp_kaltemittel_alarm
-      name: Kältemittel-Leck (R290)
-      vertical: true
-      icon: mdi:gas-cylinder
+    - type: conditional
+      conditions:
+      - condition: numeric_state
+        entity: sensor.wp_kaltemittel_alarmgrenze
+        above: 0
+      card:
+        type: tile
+        entity: binary_sensor.wp_kaltemittel_alarm
+        name: Kältemittel-Leck (R290)
+        vertical: true
+        icon: mdi:gas-cylinder
+        grid_options:
+          columns: 6
       grid_options:
         columns: 6
-    - type: tile
-      entity: sensor.wp_kaltemittel_konzentration
-      name: R290-Konzentration
-      vertical: true
-      icon: mdi:molecule
+    - type: conditional
+      conditions:
+      - condition: numeric_state
+        entity: sensor.wp_kaltemittel_alarmgrenze
+        above: 0
+      card:
+        type: tile
+        entity: sensor.wp_kaltemittel_konzentration
+        name: R290-Konzentration
+        vertical: true
+        icon: mdi:molecule
+        grid_options:
+          columns: 6
       grid_options:
         columns: 6
     - type: button
@@ -1035,8 +1051,6 @@ views:
       - sensor.wp_kompressor_betriebsstunden
       - sensor.wp_kompressor_starts_gesamt
       - sensor.wp_abtauvorgange
-      - sensor.wp_kaltemittel_konzentration
-      - binary_sensor.wp_kaltemittel_alarm
       - sensor.wp_raumtemperatur_t2
       grid_options:
         columns: full
@@ -4064,7 +4078,13 @@ views:
       - binary_sensor.wp_storung
       - sensor.wp_aktive_fehler
       - binary_sensor.wp_alarm_aktiv
-      - binary_sensor.wp_kaltemittel_alarm
+      - type: conditional
+        conditions:
+        - condition: numeric_state
+          entity: sensor.wp_kaltemittel_alarmgrenze
+          above: 0
+        row:
+          entity: binary_sensor.wp_kaltemittel_alarm
       grid_options:
         columns: full
   - type: grid

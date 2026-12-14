@@ -70,7 +70,7 @@ bedienung = {"type": "entities", "title": "Bedienung", "show_header_toggle": Fal
     {"type": "section", "label": "Uhr der Wärmepumpe (wird täglich 03:17 gestellt)"},
     {"entity": E("uhr"), "name": "Uhr WP"},
     {"entity": E("uhr_stellen"), "name": "Uhr jetzt stellen"}]}
-status = {"type": "entities", "title": "Status", "entities": [E(k) for k in ["ein","modus_text","betrieb_text","kompressor_laeuft","freq_soll","stoerung","fehler_text","stat_4","stat_8","stat_9","oelrueck","modbus_online","otc","ueberhitzung","unterkuehlung","temphub","raum_soll","netzspannung","dc_spannung","betriebsstd","starts_wp","abtau_anz","r290_konz","r290_alarm","raum_t2"]]}
+status = {"type": "entities", "title": "Status", "entities": [E(k) for k in ["ein","modus_text","betrieb_text","kompressor_laeuft","freq_soll","stoerung","fehler_text","stat_4","stat_8","stat_9","oelrueck","modbus_online","otc","ueberhitzung","unterkuehlung","temphub","raum_soll","netzspannung","dc_spannung","betriebsstd","starts_wp","abtau_anz","raum_t2"]]}
 def nur_abtau(c, name=None):
     """Karte nur mit Option „Wärmeentzug beim Abtauen gegenrechnen“ (die Integration filtert beim Erzeugen);
     mit name: mit Option wird die Kachel durch die geteilte COP-Kachel (netto | brutto) mit diesem Namen ersetzt."""
@@ -132,8 +132,11 @@ power_table = {"type": "markdown", "title": "Leistung jetzt", "grid_options": {"
   "{% if state_attr(e, 'aufteilung') == 'Netz zuerst' %}Herkunft wie bei den kWh: Netz zuerst, dann Akku, Rest PV."
   "{% elif state_attr(e, 'aufteilung') %}Herkunft wie bei den kWh: anteilig – die WP bekommt Netz, Akku und PV im selben Verhältnis wie das ganze Haus."
   "{% endif %}</small>"}
-r290 = [half({"type": "tile", "entity": E("r290_alarm"), "name": "Kältemittel-Leck (R290)", "vertical": True, "icon": "mdi:gas-cylinder"}),
-        half({"type": "tile", "entity": E("r290_konz"), "name": "R290-Konzentration", "vertical": True, "icon": "mdi:molecule"})]
+# Gassensor-Kacheln nur, wenn die WP eine Alarmgrenze meldet (Modelle mit Sensor). Ohne Sensor ist 4617 Rauschen.
+R290_DA = [{"condition": "numeric_state", "entity": E("r290_grenze"), "above": 0}]
+def _r290(c): c = half(c); return {"type": "conditional", "conditions": R290_DA, "card": c, "grid_options": c["grid_options"]}
+r290 = [_r290({"type": "tile", "entity": E("r290_alarm"), "name": "Kältemittel-Leck (R290)", "vertical": True, "icon": "mdi:gas-cylinder"}),
+        _r290({"type": "tile", "entity": E("r290_konz"), "name": "R290-Konzentration", "vertical": True, "icon": "mdi:molecule"})]
 v_status = {"title": "Arbeitsstatus", "path": "arbeitsstatus", "icon": "mdi:heat-pump", "type": "sections", "max_columns": 3, "dense_section_placement": True, "sections": [
     {"type": "grid", "column_span": 2, "cards": [full(schema),
         full({"type": "statistics-graph", "title": "Energie pro Tag", "entities": [E("waerme_heute"), E("strom_heute")],
@@ -353,7 +356,7 @@ quit_btn = {"type": "button", "entity": E("fehler_reset"), "name": "Fehler quitt
             "show_state": False, "tap_action": {"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": E("fehler_reset")}, "confirmation": {"text": "Fehler an der Wärmepumpe quittieren?"}}}
 log_f = {"type": "logbook", "title": "Fehlerprotokoll Home Assistant (30 Tage)", "hours_to_show": 720, "target": {"entity_id": [E("fehler_text"), E("stoerung")]}}
 v_fehler = {"title": "Fehler", "path": "fehler", "icon": "mdi:alert", "type": "sections", "max_columns": 2, "sections": [
-    {"type": "grid", "cards": [full(fehler_info), full(quit_btn), full({"type": "entities", "entities": [E("stoerung"), E("fehler_text"), E("stat_3"), E("r290_alarm")]})]},
+    {"type": "grid", "cards": [full(fehler_info), full(quit_btn), full({"type": "entities", "entities": [E("stoerung"), E("fehler_text"), E("stat_3"), {"type": "conditional", "conditions": R290_DA, "row": {"entity": E("r290_alarm")}}]})]},
     {"type": "grid", "cards": [full(log_f), full(fehler_tab)]}]}
 
 # ---------- Parameter ----------

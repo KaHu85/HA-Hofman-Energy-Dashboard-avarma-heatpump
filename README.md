@@ -26,6 +26,7 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 ### Neu in 1.3.9
 
 - **Fix: falscher Kältemittel-Alarm.** Ab WP-Firmware 15.25 liefert das Konzentrations-Register bei Anlagen ohne Gassensor Rauschwerte (0,9 … 170 %). Das hat einen kritischen Alarm ausgelöst, obwohl die WP selbst nichts meldet. Alarm gibt es jetzt nur noch, wenn die WP ihn meldet (Alarm-Flag, E51) oder die Konzentration die Alarmgrenze der WP erreicht. Ohne Alarmgrenze zeigt die Konzentration „unbekannt“.
+- **Gassensor-Kacheln nur noch mit Sensor:** „Kältemittel-Leck“ und „R290-Konzentration“ werden im Dashboard nur angezeigt, wenn die WP eine Alarmgrenze meldet. Die Avarma ist ein Monoblock-Außengerät, ein Gassensor ist dort meist nicht verbaut (Alarmgrenze 0, P145 = 0).
 
 ### Neu in 1.3.8
 
@@ -851,7 +852,7 @@ Die Stromgrenzen P42–P44 liegen bei den 3T-Modellen bei etwa einem Drittel der
 
 ### R290-Kältemittel-Alarm
 Der Alarm wird ausgelöst, wenn die WP ihr **Alarm-Flag** setzt, Fehler **E51** meldet **oder** die Konzentration ihre eigene **Alarmgrenze** erreicht. Dann gibt es eine Meldung in Home Assistant und eine kritische Push-Nachricht.
-Meldet die WP **Alarmgrenze 0** (keine Überwachung, kein Sensor), zeigt die Integration die Konzentration als „unbekannt“ und wertet sie nicht aus. Ab Firmware 15.25 liefert das Register ohne Sensor sonst Rauschwerte (z. B. 157 %).
+Meldet die WP **Alarmgrenze 0** (keine Überwachung, kein Sensor), zeigt die Integration die Konzentration als „unbekannt“ und wertet sie nicht aus. Die Kacheln „Kältemittel-Leck“ und „R290-Konzentration“ erscheinen im Dashboard nur bei Anlagen, die eine Alarmgrenze melden (also einen Sensor haben). Ab Firmware 15.25 liefert das Register ohne Sensor sonst Rauschwerte (z. B. 157 %).
 > ⚠️ **Ob bei meiner Anlage überhaupt ein R290-Konzentrationssensor verbaut ist, weiß ich selbst nicht sicher.** Meine 9 kW meldet als Konzentration 0 und als **Alarmgrenze 0**. Das spricht eher dafür, dass kein Sensor aktiv ist. Ob ein Sensor verbaut ist, hängt vom Modell ab, bitte beim Hersteller erfragen.
 > **Diese Funktion ersetzt keinen Gaswarnmelder.** Den Sensor bitte **nicht** selbst mit Feuerzeuggas testen (brennbares Gas im Gerät mit Elektrik).
 
