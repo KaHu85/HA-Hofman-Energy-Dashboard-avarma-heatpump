@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from homeassistant.util import slugify
 
-from .const import BETRIEB, CONF_OUTDOOR_SENSOR, CONF_ROOM_SENSORS, DOMAIN, MODES_SHORT
+from .const import BETRIEB, CONF_OUTDOOR_SENSOR, CONF_ROOM_SENSORS, DOMAIN, MODES_SHORT, REG_R290_KONZ
 from .coordinator import AvarmaCoordinator, period_key
 from .entity import AvarmaEntity
 from .params import P, addr, id_name
@@ -109,11 +109,21 @@ class RegisterSensor(AvarmaEntity, SensorEntity):
 
     @property
     def native_value(self):
+        if self.reg == REG_R290_KONZ:
+            return self.coordinator.r290_konz()
         raw = self.coordinator.s(self.reg) if self.signed else self.coordinator.u(self.reg)
         if raw is None or (self.reg in NAN_REGS and raw == -32768):
             return None
         v = raw * self.scale
         return round(v, 2) if self.scale != 1 else int(v)
+
+    @property
+    def extra_state_attributes(self):
+        if self.reg != REG_R290_KONZ:
+            return None
+            c = self.coordinator
+            return {"roh": c.u(REG_R290_KONZ), "alarmgrenze": c.r290_grenze(),
+                    "hinweis": "Nur gültig, wenn die WP eine Alarmgrenze meldet. Ohne Gassensor (Grenze 0) ist der Wert Rauschen und wird nicht angezeigt."}
 
 
 

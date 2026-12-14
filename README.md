@@ -23,6 +23,10 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 
 > 🤖 **Komplett mit [Claude](https://claude.ai) (Anthropic) erstellt.** Registeranalyse, Home-Assistant-Integration, Dashboard, Display-Nachbau, Parameterliste und diese Anleitung sind im Dialog mit Claude entstanden. Getestet und abgeglichen an der echten Anlage.
 
+### Neu in 1.3.9
+
+- **Fix: falscher Kältemittel-Alarm.** Ab WP-Firmware 15.25 liefert das Konzentrations-Register bei Anlagen ohne Gassensor Rauschwerte (0,9 … 170 %). Das hat einen kritischen Alarm ausgelöst, obwohl die WP selbst nichts meldet. Alarm gibt es jetzt nur noch, wenn die WP ihn meldet (Alarm-Flag, E51) oder die Konzentration die Alarmgrenze der WP erreicht. Ohne Alarmgrenze zeigt die Konzentration „unbekannt“.
+
 ### Neu in 1.3.8
 
 - **Reihenfolge der Reiter selbst festlegen:** neues Feld **„Reihenfolge der Reiter“** in den Optionen. Zum Verschieben eine Seite mit × entfernen und neu hinzufügen, sie kommt dann ans Ende. Arbeitsstatus bleibt immer vorn.
@@ -846,7 +850,8 @@ Werkseitig unterscheiden sich die Modelle nur in wenigen Parametern (Hofman-Werk
 Die Stromgrenzen P42–P44 liegen bei den 3T-Modellen bei etwa einem Drittel der 1-phasigen. Das passt dazu, dass Register 4379 dort den Strom **einer** Phase liefert.
 
 ### R290-Kältemittel-Alarm
-Der Alarm wird ausgelöst bei Alarm-Flag, Konzentration > 0 **oder** Fehler **E51**. Dann gibt es eine Meldung in Home Assistant und eine kritische Push-Nachricht.
+Der Alarm wird ausgelöst, wenn die WP ihr **Alarm-Flag** setzt, Fehler **E51** meldet **oder** die Konzentration ihre eigene **Alarmgrenze** erreicht. Dann gibt es eine Meldung in Home Assistant und eine kritische Push-Nachricht.
+Meldet die WP **Alarmgrenze 0** (keine Überwachung, kein Sensor), zeigt die Integration die Konzentration als „unbekannt“ und wertet sie nicht aus. Ab Firmware 15.25 liefert das Register ohne Sensor sonst Rauschwerte (z. B. 157 %).
 > ⚠️ **Ob bei meiner Anlage überhaupt ein R290-Konzentrationssensor verbaut ist, weiß ich selbst nicht sicher.** Meine 9 kW meldet als Konzentration 0 und als **Alarmgrenze 0**. Das spricht eher dafür, dass kein Sensor aktiv ist. Ob ein Sensor verbaut ist, hängt vom Modell ab, bitte beim Hersteller erfragen.
 > **Diese Funktion ersetzt keinen Gaswarnmelder.** Den Sensor bitte **nicht** selbst mit Feuerzeuggas testen (brennbares Gas im Gerät mit Elektrik).
 
