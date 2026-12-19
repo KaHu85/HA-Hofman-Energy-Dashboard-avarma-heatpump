@@ -76,6 +76,9 @@ async def _old_package_active(hass: HomeAssistant) -> bool:
                 return True
     return False
 
+# Entfallene Entitäten: 4617/4618 sind ab WP-Software 15.25 Laufzeitzähler, ein Gassensor ist ab Werk nicht aktiv (P145 = 0)
+ENTFALLEN = ("_r290_alarm", "_r290_konz", "_r290_grenze")
+
 
 @callback
 def _migrate_registry(hass: HomeAssistant) -> int:
@@ -84,7 +87,8 @@ def _migrate_registry(hass: HomeAssistant) -> int:
     n = 0
     for ent in list(reg.entities.values()):
         uid = str(ent.unique_id)
-        if (ent.platform in OLD_PLATFORMS and uid.startswith("avarma_")) or ent.entity_id in OLD_HELPERS:
+        if ((ent.platform in OLD_PLATFORMS and uid.startswith("avarma_")) or ent.entity_id in OLD_HELPERS
+                or (ent.platform == DOMAIN and uid.endswith(ENTFALLEN))):
             reg.async_remove(ent.entity_id)
             n += 1
     return n

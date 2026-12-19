@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from homeassistant.util import slugify
 
-from .const import BETRIEB, CONF_OUTDOOR_SENSOR, CONF_ROOM_SENSORS, DOMAIN, MODES_SHORT, REG_R290_KONZ
+from .const import BETRIEB, CONF_OUTDOOR_SENSOR, CONF_ROOM_SENSORS, DOMAIN, MODES_SHORT
 from .coordinator import AvarmaCoordinator, period_key
 from .entity import AvarmaEntity
 from .params import P, addr, id_name
@@ -84,9 +84,6 @@ LIVE = [
     (4614, "pumpe_c2", "Pumpe C2 Leistung", 0, 1, "%", 0, None, 0),
     (4615, "sw_pcb", "Software Platine", 0, 1, None, 0, None, 1),
     (4616, "sw_hmi", "Software Display", 0, 1, None, 0, None, 1),
-    (4617, "r290_konz", "Kältemittel-Konzentration", 0, 0.1, "%", 1, None, 0),
-    (4618, "r290_grenze", "Kältemittel-Alarmgrenze", 0, 0.1, "%", 1, None, 1),
-    (4619, "r290_alarm", "Kältemittel-Alarm (roh)", 0, 1, None, 0, None, 1),
     (4106, "uhr_datum", "Uhr Monat/Tag (roh)", 0, 1, None, 0, None, 1),
     (4107, "uhr_zeit", "Uhr Stunde/Minute (roh)", 0, 1, None, 0, None, 1),
     (5251, "e_ren_m", "Energie erneuerbar Monat (roh)", 0, 0.1, "kWh", 1, None, 1),
@@ -109,22 +106,11 @@ class RegisterSensor(AvarmaEntity, SensorEntity):
 
     @property
     def native_value(self):
-        if self.reg == REG_R290_KONZ:
-            return self.coordinator.r290_konz()
         raw = self.coordinator.s(self.reg) if self.signed else self.coordinator.u(self.reg)
         if raw is None or (self.reg in NAN_REGS and raw == -32768):
             return None
         v = raw * self.scale
         return round(v, 2) if self.scale != 1 else int(v)
-
-    @property
-    def extra_state_attributes(self):
-        if self.reg != REG_R290_KONZ:
-            return None
-            c = self.coordinator
-            return {"roh": c.u(REG_R290_KONZ), "alarmgrenze": c.r290_grenze(),
-                    "hinweis": "Nur gültig, wenn die WP eine Alarmgrenze meldet. Ohne Gassensor (Grenze 0) ist der Wert Rauschen und wird nicht angezeigt."}
-
 
 
 class CalcSensor(AvarmaEntity, SensorEntity):

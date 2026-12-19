@@ -57,7 +57,8 @@ Modbus RTU, **9600 Baud, 8N1, Slave 1**, Funktionscode 0x03 (lesen) / 0x06 (schr
 | 4612 | Aktueller Betrieb (0 aus, 1 WW, 2 Heizen, 4 Kühlen) | – |
 | 4613 | Abtauvorgänge | 1 |
 | 4615 / 4616 | Software Platine / Display | – |
-| 4617 / 4618 / 4619 | R290-Konzentration / Alarmgrenze / Alarm | 0,1 % |
+| 4617 / 4618 | laut Hofman-Tabelle 15.18: R290-Konzentration / Alarmgrenze, 15.25: Laufzeit- / Stillstandszähler des Kompressors – nicht ausgewertet | – |
+| 4619 | Alarm-Flag – nicht ausgewertet | 0/1 |
 | 4628–4635 | Fehlerspeicher (8 Einträge, Code = E-Nummer) | – |
 
 ## Parameter

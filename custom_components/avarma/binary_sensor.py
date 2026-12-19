@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, REG_FREQLIMIT, REG_OIL, REG_ON, REG_OUTPUTS, REG_R290_ALARM, REG_STATUS
+from .const import DOMAIN, REG_FREQLIMIT, REG_OIL, REG_ON, REG_OUTPUTS, REG_STATUS
 from .entity import AvarmaEntity
 
 
@@ -54,7 +54,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         Fn(c, "nachtmodus_wirksam", "Nachtmodus wirksam", lambda c: None if c.nacht is None else bool(c.nacht or c.nacht_dauerhaft),
            attrs=lambda c: {"dauerhaft": c.nacht_dauerhaft, "fenster_wirksam": c.nacht,
                             "hinweis": "Nachtmodus rund um die Uhr (P15 = P16): Regelung lernt normal" if c.nacht_dauerhaft else None}),
-        Fn(c, "r290_alarm", "Kältemittel-Alarm", lambda c: (c.u(REG_R290_ALARM) or 0) > 0, D.GAS),
         Fn(c, "raumfuehler_aus", "Raumfühler ausgefallen", lambda c: bool(c.raumfuehler()["aus"]), D.PROBLEM, always=True,
            attrs=lambda c: {"ausgefallen": c.raumfuehler()["aus"], "liefern": [e for e, _ in c.raumfuehler()["ok"]]}),
     ]

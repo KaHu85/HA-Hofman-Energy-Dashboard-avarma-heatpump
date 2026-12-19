@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_BATTERY_INVERT, CONF_MODELL, CONF_BATTERY_SENSOR, CONF_GRID_SENSOR, CONF_OUTDOOR_SENSOR, CONF_ROOM_SENSORS, CONF_WEATHER, CONF_NOTIFY, CONF_TECH_CODE, CONF_TECH_SWITCH, DOMAIN, DRV, ERR, ERR_INFO, FAULT_BITS, REG_DRV, REG_FAULTS, REG_FREQ,
-    REG_HIST, REG_R290_ALARM, REG_R290_GRENZE, REG_R290_KONZ, REG_STARTS, REG_DEFROSTS, UNLOCK_MINUTES, USER_CODE, REG_ON, REG_MODE,
+    REG_HIST, REG_STARTS, REG_DEFROSTS, UNLOCK_MINUTES, USER_CODE, REG_ON, REG_MODE,
 )
 from .modbus import AvarmaModbus, ModbusError
 from . import const as _const
@@ -125,7 +125,6 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self._last_ts: float | None = None
         self._last_nonzero = 0.0
         self.faults: list[str] | None = None
-        self._r290_was = False
         self.unlock_user_until = 0.0
         self.unlock_tech_until = 0.0
         self._unlock_cb = None
@@ -2705,18 +2704,6 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             self.hass.services.async_call(domain, service, payload, blocking=False)
         )
 
-    def r290_grenze(self) -> float | None:
-        """Alarmgrenze der WP für die Kältemittel-Konzentration in % (0 = keine Überwachung)."""
-        g = self.u(REG_R290_GRENZE)
-        return None if g is None else g / 10
-
-    def r290_konz(self) -> float | None:
-        """Kältemittel-Konzentration in %, None ohne aktive Überwachung (Grenze 0) oder bei unplausiblem Wert."""
-        k, g = self.u(REG_R290_KONZ), self.r290_grenze()
-        if k is None or not g or k > 1000:
-            return None
-        return k / 10
-
     def _check_faults(self) -> None:
         cur = self.fault_list()
         if cur is None:
@@ -2732,22 +2719,6 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                 persistent_notification.async_create(self.hass, text, "Wärmepumpe: Störung", "avarma_fehler")
                 self._notify("⚠️ Wärmepumpe: Störung", ", ".join(cur),
                              {"push": {"interruption-level": "time-sensitive"}, "url": "/waermepumpe/fehler"})
-        # Alarm nur, wenn die WP selbst ihn meldet (4619, E51) oder die Konzentration ihre eigene Alarmgrenze erreicht.
-        # Ohne Gassensor (Alarmgrenze 0) liefert 4617 je nach Firmware 0 oder Rauschen (ab 15.25 z. B. 157 %).
-        konz, grenze = self.r290_konz(), self.r290_grenze()
-        r290 = (bool(self.u(REG_R290_ALARM)) or any(f.startswith("E51") for f in cur)
-                or (konz is not None and grenze and konz >= grenze))
-        if r290 and not self._r290_was:
-            k = "–" if konz is None else f"{konz:.1f}"
-            persistent_notification.async_create(
-                self.hass,
-                f"Die Wärmepumpe meldet Kältemittel (R290/Propan) – Konzentration {k} %, Fehler: {', '.join(cur) or 'keine'}. "
-                "Keine Zündquellen, Bereich lüften, WP stromlos schalten, Fachbetrieb rufen.",
-                "⚠️ WÄRMEPUMPE: KÄLTEMITTEL-ALARM", "avarma_r290")
-            self._notify("⚠️ Wärmepumpe: Kältemittel-ALARM",
-                         f"R290-Leck gemeldet ({k} %). Keine Zündquellen, lüften, WP stromlos, Fachbetrieb rufen.",
-                         {"push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}, "interruption-level": "critical"}})
-        self._r290_was = r290
 
     # ------------------------------------------------------------ Code-Freigabe
     @property

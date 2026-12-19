@@ -69,9 +69,6 @@ REG_DRV = (4394, 4395, 4396)
 REG_STARTS = 4608
 REG_DEFROSTS = 4613
 REG_OIL = 4609
-REG_R290_KONZ = 4617
-REG_R290_GRENZE = 4618
-REG_R290_ALARM = 4619
 REG_HIST = 4628
 
 MODES = {1: "Warmwasser", 2: "Heizen", 3: "Heizen + Warmwasser", 4: "Kühlen", 5: "Kühlen + Warmwasser"}

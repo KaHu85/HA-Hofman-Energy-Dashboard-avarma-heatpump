@@ -132,11 +132,6 @@ power_table = {"type": "markdown", "title": "Leistung jetzt", "grid_options": {"
   "{% if state_attr(e, 'aufteilung') == 'Netz zuerst' %}Herkunft wie bei den kWh: Netz zuerst, dann Akku, Rest PV."
   "{% elif state_attr(e, 'aufteilung') %}Herkunft wie bei den kWh: anteilig – die WP bekommt Netz, Akku und PV im selben Verhältnis wie das ganze Haus."
   "{% endif %}</small>"}
-# Gassensor-Kacheln nur, wenn die WP eine Alarmgrenze meldet (Modelle mit Sensor). Ohne Sensor ist 4617 Rauschen.
-R290_DA = [{"condition": "numeric_state", "entity": E("r290_grenze"), "above": 0}]
-def _r290(c): c = half(c); return {"type": "conditional", "conditions": R290_DA, "card": c, "grid_options": c["grid_options"]}
-r290 = [_r290({"type": "tile", "entity": E("r290_alarm"), "name": "Kältemittel-Leck (R290)", "vertical": True, "icon": "mdi:gas-cylinder"}),
-        _r290({"type": "tile", "entity": E("r290_konz"), "name": "R290-Konzentration", "vertical": True, "icon": "mdi:molecule"})]
 v_status = {"title": "Arbeitsstatus", "path": "arbeitsstatus", "icon": "mdi:heat-pump", "type": "sections", "max_columns": 3, "dense_section_placement": True, "sections": [
     {"type": "grid", "column_span": 2, "cards": [full(schema),
         full({"type": "statistics-graph", "title": "Energie pro Tag", "entities": [E("waerme_heute"), E("strom_heute")],
@@ -154,7 +149,7 @@ v_status = {"title": "Arbeitsstatus", "path": "arbeitsstatus", "icon": "mdi:heat
         tile("waerme_heute", "Wärme heute", "mdi:fire"), tile("strom_heute", "Strom heute", "mdi:flash"),
         tile("erneuerbar_heute", "Erneuerbar heute", "mdi:leaf"),
         tile("leistung_el", "Leistung elektrisch", "mdi:flash"), tile("waermeleistung", "Leistung thermisch", "mdi:fire"),
-        tile("cop_aktuell", "COP aktuell"), power_table] + r290 + [
+        tile("cop_aktuell", "COP aktuell"), power_table] + [
         full(ein_btn), full({"type": "custom:avarma-abtau-knopf", "entity": E("zwangsabtauung")}),
         full({"type": "button", "entity": E("zeitprogramm"), "name": "Zeitprogramm", "show_state": True, "icon": "mdi:calendar-clock",
               "icon_height": "44px", "tap_action": {"action": "navigate", "navigation_path": "/waermepumpe/zeitprogramm"},
@@ -356,7 +351,7 @@ quit_btn = {"type": "button", "entity": E("fehler_reset"), "name": "Fehler quitt
             "show_state": False, "tap_action": {"action": "perform-action", "perform_action": "button.press", "target": {"entity_id": E("fehler_reset")}, "confirmation": {"text": "Fehler an der Wärmepumpe quittieren?"}}}
 log_f = {"type": "logbook", "title": "Fehlerprotokoll Home Assistant (30 Tage)", "hours_to_show": 720, "target": {"entity_id": [E("fehler_text"), E("stoerung")]}}
 v_fehler = {"title": "Fehler", "path": "fehler", "icon": "mdi:alert", "type": "sections", "max_columns": 2, "sections": [
-    {"type": "grid", "cards": [full(fehler_info), full(quit_btn), full({"type": "entities", "entities": [E("stoerung"), E("fehler_text"), E("stat_3"), {"type": "conditional", "conditions": R290_DA, "row": {"entity": E("r290_alarm")}}]})]},
+    {"type": "grid", "cards": [full(fehler_info), full(quit_btn), full({"type": "entities", "entities": [E("stoerung"), E("fehler_text"), E("stat_3")]})]},
     {"type": "grid", "cards": [full(log_f), full(fehler_tab)]}]}
 
 # ---------- Parameter ----------
@@ -610,7 +605,7 @@ v_kk = {"title": "Kältekreis", "path": "kaeltekreis", "icon": "mdi:snowflake-th
     {"type": "grid", "column_span": 3, "cards": [H2("Verlauf 24 h"), kk_hist, kk_temps, kk_roh]},
     {"type": "grid", "column_span": 3, "cards": [H2("Genaue Aufzeichnung Überhitzung / Unterkühlung")] + kk_genau}]}
 diag = {"type": "entities", "title": "Rohwerte / noch nicht zugeordnet", "entities": [E(k) for k in
-        ["status_roh","ausgaenge","eingaenge","modus_roh","ein_aus","modus_wahl","fehler0","fehler1","fehler2","fehler3","fehler_drv0","fehler_drv1","fehler_drv2","freqlimit","abtau_gesperrt","abtau_erzw","evi_ein","evi_aus","evi_diff","evi_eev","diff_hk","luefter2","t6","verdampfer_temp","kondensator_temp","soll_ww_calc","otc","pumpe_pwm","pumpe_c2","phasenstrom","sw_pcb","sw_hmi","r290_grenze","uhr_datum","uhr_zeit"] + [f"hist{i}" for i in range(8)] + ["out_%d" % b for b in (0,1,3,4,5,6,7,8,9)] + ["stat_%d" % b for b in (3,4,8,9,10,11)]]}
+        ["status_roh","ausgaenge","eingaenge","modus_roh","ein_aus","modus_wahl","fehler0","fehler1","fehler2","fehler3","fehler_drv0","fehler_drv1","fehler_drv2","freqlimit","abtau_gesperrt","abtau_erzw","evi_ein","evi_aus","evi_diff","evi_eev","diff_hk","luefter2","t6","verdampfer_temp","kondensator_temp","soll_ww_calc","otc","pumpe_pwm","pumpe_c2","phasenstrom","sw_pcb","sw_hmi","uhr_datum","uhr_zeit"] + [f"hist{i}" for i in range(8)] + ["out_%d" % b for b in (0,1,3,4,5,6,7,8,9)] + ["stat_%d" % b for b in (3,4,8,9,10,11)]]}
 schreib = {"type": "markdown", "title": "Schreibvorgänge in die Wärmepumpe", "content":
     "{% set sw = states['sensor.wp_schreibvorgange_heute'] %}{% if sw and sw.attributes.gesamt is defined %}{% set a = sw.attributes %}"
     "**Heute:** {{ sw.state }} · **gesamt:** {{ a.gesamt }} seit {{ a.seit }}\n\n"
