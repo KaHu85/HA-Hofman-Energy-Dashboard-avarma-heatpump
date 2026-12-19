@@ -2689,10 +2689,10 @@ views:
           unit: K
           zone:
           - 0
-          - 1
+          - 2
           - 10
           - 13
-          text: 1 … 10 K
+          text: 2 … 10 K
         - key: heissgas
           name: Heißgas-Überhitzung
           formel: Td (Heißgas) − TH (Kondensation)
@@ -2937,7 +2937,7 @@ views:
         | Spalte | Richtbereich | daneben heißt meist |
         |:--|:--|:--|
         | **Überhitzung** | Soll −1 … +3 K | darunter: Ventil zu weit offen / zu viel Kältemittel · darüber: zu wenig Kältemittel, oft auch bei sehr wenig Leistung |
-        | **Unterkühlung** | 1 … 10 K | darüber: eher zu viel Kältemittel · darunter: eher zu wenig |
+        | **Unterkühlung** | 2 … 10 K | darüber: eher zu viel Kältemittel · darunter: eher zu wenig |
         | **Heißgas** (Td − TH) | 6 … 35 K | darunter: Gas kommt fast nass zum Verdichter · darüber: Verdichter läuft heiß |
         | **EEV** | über P64, unter 420 Schritten | am Anschlag zu bzw. fast ganz offen – das Ventil hat keinen Spielraum mehr |
         | **Hub** (TH − TL) | bis (TOut − Außen) + 15 K | darüber: Wärme kommt schlecht von der Luft ins Kältemittel oder vom Kältemittel ins Wasser |
@@ -4100,7 +4100,7 @@ views:
         | E44 | Störung DC-Lüftermotor 1 | Motorleitung prüfen oder Motor defekt. |
         | E45 | Störung DC-Lüftermotor 2 | Motorleitung prüfen oder Motor defekt. |
         | E50 | Schutz gegen hohe Verdampfertemperatur | Zu wenig Kältemittel, Störung am Drosselorgan (EEV) oder Verdampferfühler defekt. |
-        | E51 | Kältemittel-Konzentration hoch | In der Betriebsanleitung V06 als „reserviert“ geführt; Bedeutung laut Modbus-Protokoll. Laut Hofman-Liste ist die Erkennung ab Werk aus (P145 = 0). Anzeige am Display der WP vergleichen, im Zweifel Fachbetrieb fragen. |
+        | E51 | Kältemittel-Konzentration hoch (Leck!) | In der Betriebsanleitung V06 als „reserviert“ geführt; Bedeutung laut Modbus-Protokoll. Keine Zündquellen, lüften, WP stromlos schalten, Fachbetrieb rufen. |
         | E56 | Primärstrom-Schutz | In der Betriebsanleitung V06 als „reserviert“ geführt; Bedeutung laut Modbus-Protokoll. |
         | E58 | Umgebungstemperatur unter unterer Grenze | Außentemperatur unter der Grenze aus P82. |
         | E59 | VL/RL vertauscht oder 4-Wege-Ventil | In der Betriebsanleitung V06 als „reserviert“ geführt; Bedeutung laut Modbus-Protokoll. |

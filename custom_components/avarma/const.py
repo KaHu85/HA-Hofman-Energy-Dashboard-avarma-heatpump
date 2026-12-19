@@ -69,6 +69,11 @@ REG_DRV = (4394, 4395, 4396)
 REG_STARTS = 4608
 REG_DEFROSTS = 4613
 REG_OIL = 4609
+REG_WP_VERSION = 4353
+# Diese Register haben ab WP-Software 15.25 eine andere Bedeutung bzw. Einheit (Hofman-Tabellen V15.18 / V15.25):
+# P05 (0,1 °C statt 1 °C) und 8327–8334 (Ventilzeiten/Hochdruckschwellen statt Resonanzfrequenzen) → dort nicht schreiben
+VERSION_BEKANNT = 1518
+SPERRE_NEU = {4101, *range(8327, 8335)}
 REG_HIST = 4628
 
 MODES = {1: "Warmwasser", 2: "Heizen", 3: "Heizen + Warmwasser", 4: "Kühlen", 5: "Kühlen + Warmwasser"}

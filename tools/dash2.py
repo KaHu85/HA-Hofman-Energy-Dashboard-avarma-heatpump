@@ -489,7 +489,7 @@ KK_AMPEL = {"type": "custom:avarma-ampel-card", "title": "Kältekreis-Ampel", "r
         {"key": "ueberhitzung", "wort_unter": "unter Soll", "wort_ueber": "über Soll", "name": "Überhitzung", "formel": "Ts (Sauggas) − TL (Verdampfung)", "a": E("sauggas"), "b": E("verdampfer_temp"), "unit": "K",
          "soll": {"entity": E("ueberhitzung_soll"), "lo": -1, "hi": 3, "r_lo": -2, "r_hi": 6}},
         {"key": "unterkuehlung", "name": "Unterkühlung", "formel": "TH (Kondensation) − Ty (Kältemittel flüssig)", "a": E("kondensator_temp"), "b": E("ty"), "unit": "K",
-         "zone": [0, 1, 10, 13], "text": "1 … 10 K"},
+         "zone": [0, 2, 10, 13], "text": "2 … 10 K"},
         {"key": "heissgas", "name": "Heißgas-Überhitzung", "formel": "Td (Heißgas) − TH (Kondensation)", "a": E("heissgas"), "b": E("kondensator_temp"), "unit": "K",
          "zone": [4, 6, 35, 45], "text": "6 … 35 K"},
         {"key": "eev", "wort_unter": "am Anschlag", "wort_ueber": "fast ganz offen", "name": "Expansionsventil", "formel": "EEV-Schritte · Anschlag zu = P64", "a": E("eev"), "unit": "Schritte", "dec": 0,
@@ -543,7 +543,7 @@ KK_TAGE = {"type": "markdown", "title": "Zeit im Richtbereich je Tag (ruhiger Be
     "<details><summary><b>Was die Spalten bedeuten</b></summary>\n\n"
     "| Spalte | Richtbereich | daneben heißt meist |\n|:--|:--|:--|\n"
     "| **Überhitzung** | Soll −1 … +3 K | darunter: Ventil zu weit offen / zu viel Kältemittel · darüber: zu wenig Kältemittel, oft auch bei sehr wenig Leistung |\n"
-    "| **Unterkühlung** | 1 … 10 K | darüber: eher zu viel Kältemittel · darunter: eher zu wenig |\n"
+    "| **Unterkühlung** | 2 … 10 K | darüber: eher zu viel Kältemittel · darunter: eher zu wenig |\n"
     "| **Heißgas** (Td − TH) | 6 … 35 K | darunter: Gas kommt fast nass zum Verdichter · darüber: Verdichter läuft heiß |\n"
     "| **EEV** | über P64, unter 420 Schritten | am Anschlag zu bzw. fast ganz offen – das Ventil hat keinen Spielraum mehr |\n"
     "| **Hub** (TH − TL) | bis (TOut − Außen) + 15 K | darüber: Wärme kommt schlecht von der Luft ins Kältemittel oder vom Kältemittel ins Wasser |\n"

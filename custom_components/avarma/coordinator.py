@@ -179,6 +179,11 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         return self.regs
 
     async def async_write(self, addr: int, value: int, reread: tuple[int, int] | None = None, wer: str = "Hand") -> None:
+        ver = self.u(_const.REG_WP_VERSION)
+        if addr in _const.SPERRE_NEU and (not ver or ver > _const.VERSION_BEKANNT):
+            raise HomeAssistantError(
+                f"{ADDR_NAME.get(addr, addr)} ist bei dieser WP-Software ({ver or 'unbekannt'}) gesperrt: Ab 15.25 hat das Register "
+                "eine andere Bedeutung. Bitte am Display der Wärmepumpe ändern.")
         try:
             await self.client.write_register(addr, value)
             self.zaehle_schreiben(addr, wer)
@@ -625,7 +630,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         d = lambda a, b: None if a is None or b is None else round(a - b, 1)  # noqa: E731
         return {
             "ueberhitzung": (d(d(ts_, tl), soll), -1.0, 3.0),  # Abweichung vom Soll
-            "unterkuehlung": (d(th, ty), 1.0, 10.0),
+            "unterkuehlung": (d(th, ty), 2.0, 10.0),
             "heissgas": (d(td, th), 6.0, 35.0),
             "eev": (None if eev is None or p64 is None else float(eev), (p64 or 0) + 3.0, 420.0),
             # Hub abhängig vom Temperaturunterschied Wasser – Luft: gut, wenn höchstens 15 K mehr als TOut − Außen
@@ -1193,7 +1198,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
              appr > 6 and spr <= 7 and sh_ok),
             ("zu viel", f"EEV am Anschlag zu (Mindestöffnung P64 = {anschlag}), Überhitzung nicht über Soll", am_min, "% der Zeit",
              "> 50 %", am_min > 50 and shd < 1),
-            ("zu wenig", "Unterkühlung (TH − Ty)", sc, "K", "< 2 K", sc < 2),
+            ("zu wenig", "Unterkühlung (TH − Ty)", sc, "K", "< 2 K, allein noch kein Mangel – erst zusammen mit hoher Überhitzung", sc < 2),
             ("zu wenig", "Heißgas-Überhitzung (Td − TH)", dsh, "K", "> 35 K", dsh > 35),
             ("zu wenig", "Überhitzung über Soll, Ventil nicht am Anschlag", shd, "K", "> 4 K", shd > 4 and am_min <= 50),
             ("zu wenig", f"EEV fast ganz offen (> {EEV_FAST_OFFEN} von 480 Schritten)", offen, "% der Zeit", "> 50 %", offen > 50),

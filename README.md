@@ -26,6 +26,9 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 ### Neu in 1.3.10
 
 - **Kältemittel-Alarm entfernt.** Laut Registertabelle von Hofman sind die Register 4617/4618 ab WP-Software 15.25 keine Kältemittelwerte mehr, sondern Laufzeitzähler des Kompressors. Daher kamen die falschen Alarme, auch 1.3.9 konnte noch einen auslösen. Die Erkennung ist ab Werk bei allen Modellen aus (P145 = 0), deshalb entfallen Alarm, Push-Nachricht, Kacheln und die vier Kältemittel-Entitäten bei allen Softwareständen. Wer sie in eigenen Automationen nutzt, bitte dort entfernen. Meldet die WP selbst E51, steht das weiter in der Fehlerliste.
+- **Diagnose-Download:** Einstellungen → Geräte & Dienste → Avarma → drei Punkte → „Diagnose herunterladen“. Enthalten sind alle Register, alle Parameter mit Werkswert, Kältekreis, Füllmengen-Einschätzung, Regelung, Tageswerte, Fehlerspeicher und 48 h Verlauf je Minute. IP-Adresse, Techniker-Code, Push-Ziel und Sensornamen sind nicht enthalten. Home Assistant selbst schreibt allgemeine Angaben dazu (HA-Version, Zeitzone, Liste der installierten HACS-Integrationen).
+- **Schreibsperre bei WP-Software über 15.18:** P05 und P137–P144 (Register 8327–8334) haben ab 15.25 eine andere Bedeutung oder Einheit. Die Integration schreibt sie dort nicht mehr, bitte am Display ändern. Angezeigte Namen und Werte dieser Parameter stimmen bei 15.25 noch nicht.
+- **Unterkühlung:** Die Ampel nutzt jetzt denselben Richtbereich wie die Füllmengen-Einschätzung (2–10 K, vorher 1–10 K). Eine kleine Unterkühlung allein ist noch kein Kältemittelmangel.
 
 ### Neu in 1.3.9
 
