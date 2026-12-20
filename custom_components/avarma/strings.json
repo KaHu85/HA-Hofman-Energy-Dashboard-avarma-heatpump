@@ -48,6 +48,10 @@
           "battery_sensor": "Akkuleistung (W, + = Laden, − = Entladen, wie Victron; mehrere werden addiert) – trennt Akku- und PV-Anteil am WP-Strom, leer = PV/Akku gemeinsam",
           "battery_invert": "Akku-Sensor zählt umgekehrt (+ = Entladen, z. B. manche Hybrid-Wechselrichter)",
           "pv_sensor": "PV-Leistung (W, optional; mehrere, z. B. Wechselrichter oder Strings, werden addiert) – dann bekommt die WP Netz, Akku und PV anteilig wie das ganze Haus, leer = Netz zuerst",
+          "soc_sensor": "Ladestand des Hausakkus (%, optional) – für die Akku-Stufe von „Günstiger Strom“",
+          "prognose_heute": "PV-Prognose: heute noch zu erwarten (kWh, optional, z. B. Victron-Portal, Forecast.Solar, Solcast; mehrere Dachflächen werden addiert) – für „Günstiger Strom“",
+          "prognose_morgen": "PV-Prognose: morgen (kWh, optional; mehrere werden addiert) – für „Günstiger Strom“",
+          "preis_sensor": "Strompreis jetzt (optional, z. B. Tibber oder aWATTar) – für „Günstiger Strom“ mit Preissensor",
           "outdoor_sensor": "Eigener Außenfühler (optional) – statt des WP-Fühlers für eigene Regelung und Heizwärmebedarf",
           "aussen_anzeigen": "Eigenen Außenfühler auch auf der Startseite anzeigen (Display und Hauptbild) statt des WP-Fühlers",
           "room_sensors": "Raumfühler für die eigene Regelung (einer oder mehrere, gerechnet wird mit dem Mittelwert)",
@@ -77,6 +81,7 @@
     },
     "error": {
       "uz_code_noetig": "The transition period is switched on. Without the technician code it could not write the normal values back – please switch it off on the „Übergangszeit“ page first (and wait until all normal values are set).",
+      "fuehler_selten": "Room sensor reports too rarely for the control: {fuehler}. Please remove it and choose a sensor that reports at least every 4 hours.",
       "zaehler_noetig": "Own meters: please select a meter for “own meter”.",
       "spannung_noetig": "Voltage: please select a voltage sensor for “own sensor”."
     }

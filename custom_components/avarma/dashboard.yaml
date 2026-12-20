@@ -1494,7 +1494,17 @@ views:
       - condition: state
         entity: binary_sensor.wp_raumfuhler_ausgefallen
         state: 'on'
-      content: '{% set aus = state_attr(''binary_sensor.wp_raumfuhler_ausgefallen'', ''ausgefallen'') or [] %}{% set ok = state_attr(''binary_sensor.wp_raumfuhler_ausgefallen'', ''liefern'') or [] %}<ha-alert alert-type="error" title="Raumfühler ausgefallen">{% for a in aus %}<b>{{ a.name }}</b> {{ a.grund }} – seit {{ a.seit }}<br>{% endfor %}{% if ok | length == 0 %}Kein Raumfühler liefert mehr: Die Raum-Nachführung ist eingefroren, P09 bleibt beim Gelernten. Sonne, Prognose und Vorladen arbeiten weiter.{% else %}Gerechnet wird mit den übrigen Raumfühlern.{% endif %} Batterie, Funkverbindung oder die Integration des Fühlers prüfen.</ha-alert>'
+      content: '{% set aus = state_attr(''binary_sensor.wp_raumfuhler_ausgefallen'', ''ausgefallen'') or [] %}{% set ok = state_attr(''binary_sensor.wp_raumfuhler_ausgefallen'', ''liefern'') or [] %}<ha-alert alert-type="error" title="Raumfühler zählt nicht mit">{% for a in aus %}<b>{{ a.name }}</b> {{ a.grund }} ({{ ''letzte Meldung'' if a.ungeeignet | default(false) else ''seit'' }} {{ a.seit }})<br>{% endfor %}{% if ok | length == 0 %}Kein Raumfühler liefert mehr: Die Raum-Nachführung ist eingefroren, P09 bleibt beim Gelernten. Sonne, Prognose und Vorladen arbeiten weiter.{% else %}Gerechnet wird mit den übrigen Raumfühlern.{% endif %}{% if aus | rejectattr(''ungeeignet'', ''defined'') | list %} Batterie, Funkverbindung oder die Integration des Fühlers prüfen.{% endif %}</ha-alert>'
+    - type: markdown
+      title: Raumfühler live
+      grid_options:
+        columns: full
+      content: |-
+        {% set n = now() %}{% set l = state_attr('sensor.wp_raumtemperatur_mittel', 'fuehler') or [] %}{% set ok = state_attr('binary_sensor.wp_raumfuhler_ausgefallen', 'liefern') or [] %}{% if l %}| Fühler | Temperatur | Letzte Meldung | Status |
+        |:--|--:|:--|:--|
+        {% for e in l %}{% set s = states[e] %}| {{ state_attr(e, 'friendly_name') or e }} | {% if is_number(states(e)) %}**{{ states(e) | float | round(1) | string | replace('.', ',') }} °C**{% else %}–{% endif %} | {% if s %}{% set t = as_local(s.last_reported) %}{{ t.strftime('%H:%M' if t.date() == n.date() else '%d.%m. %H:%M') }}{% else %}–{% endif %} | {{ '🟢 zählt mit' if e in ok else '🔴 zählt nicht mit' }} |
+        {% endfor %}{% set m = states('sensor.wp_raumtemperatur_mittel') %}
+        **Mittelwert: {{ (m | float | round(1) | string | replace('.', ',') ~ ' °C') if is_number(m) else '–' }}**{% else %}Keine Raumfühler gewählt (Einstellungen → Geräte & Dienste → Avarma → Konfigurieren).{% endif %}
     - type: markdown
       title: Was die Regelung gerade macht
       visibility:
@@ -1521,6 +1531,7 @@ views:
         | Prognose (jetzt {{ n(a.prognose_jetzt, 1) }} °C, nächste {{ n((a.fein or {}).vorschau, 0) }} h Ø {{ n(a.prognose_mittel, 1) }} °C) | {{ '%+.1f' | format(a.prognose or 0) | replace('.', ',') }} K |
         | Vorladen vor Frost (Prognose-Minimum {{ n(a.prognose_min, 1) }} °C) | {{ '%+.1f' | format(a.vorladen or 0) | replace('.', ',') }} K |
         {% if a.tag_on %}| Wärmste Stunden (Prognose jetzt {{ n(a.tag_jetzt, 1) }} °C, Mittel 24 h {{ n(a.tag_mittel, 1) }} °C) | {{ '%+.1f' | format(a.tag or 0) | replace('.', ',') }} K |
+        {% endif %}{% if a.strom_on %}| Günstiger Strom (jetzt {{ a.strom_stufe }}) | {{ '%+.1f' | format(a.strom or 0) | replace('.', ',') }} K |
         {% endif %}| **Ziel P09** (jetzt in der WP: {{ n(a.p09, 1) }} K) | **{{ n(a.ziel, 1) }} K** |
 
         **Heizkurve P08:** {{ n(a.p08, 1) }} °C · Lernen {{ 'an' if a.kurve_lernen else 'aus' }} · {{ a.kurve_punkte or 0 }} Stunden gesammelt{% if a.kurve %} · letzte Auswertung {{ a.kurve.zeit }}: {{ a.kurve.text }}{% endif %}
@@ -1868,11 +1879,10 @@ views:
 
         **Außentemperatur** (Mittel 30 min, {{ a.aussen_quelle or '–' }}): **{{ n(a.aussen_mittel, 1) }} °C** <small>(jetzt: eigener Fühler {{ n(a.aussen_eigen, 1) }} °C, WP-Fühler {{ n(a.aussen_wp, 1) }} °C)</small> · Übergangszeit ab **{{ n(a.ab, 1) }} °C**, zurück zu den Normalwerten unter **{{ n(a.zurueck_unter, 1) }} °C**
 
-        | Parameter | jetzt in der WP | Übergangszeit | Normalwert |
-        |:--|--:|--:|--:|
-        | P60 Lüfter max. | {{ n(i.p60) }} U/min | {{ n(u.p60) }} U/min | {{ n(o.p60) }} U/min |
-        | P45 Kompressor max. | {{ n(i.p45) }} Hz | {{ n(u.p45) }} Hz | {{ n(o.p45) }} Hz |
-        | P114 Frequenzreduktion | {{ n(i.p114) }} % | {{ n(u.p114) }} % | {{ n(o.p114) }} % |
+
+
+        <table width="100%"><tr><td><b>Parameter</b></td><td align="right"><b>Jetzt</b></td><td align="right"><b>Übergang</b></td><td align="right"><b>Normal</b></td></tr><tr><td>P60 Lüfter maximal (U/min)</td><td align="right">{{ n(i.p60) }}</td><td align="right">{{ n(u.p60) }}</td><td align="right">{{ n(o.p60) }}</td></tr><tr><td>P45 Kompressor maximal (Hz)</td><td align="right">{{ n(i.p45) }}</td><td align="right">{{ n(u.p45) }}</td><td align="right">{{ n(o.p45) }}</td></tr><tr><td>P114 Frequenzreduktion (%)</td><td align="right">{{ n(i.p114) }}</td><td align="right">{{ n(u.p114) }}</td><td align="right">{{ n(o.p114) }}</td></tr></table>
+
         {% if a.stufen_on %}
         **Kompressor-Stufen** (P45 unter der Übergangszeit): jetzt **{{ a.stufe_name }}** · {% for x in a.stufen or [] %}Stufe {{ x.nr }} ab {{ n(x.ab, 1) }} °C → {{ n(x.hz) }} Hz{{ ' · ' if not loop.last }}{% endfor %} · darunter {{ n(a.kalt_hz) }} Hz
         {% endif %}
@@ -2011,6 +2021,246 @@ views:
         entity_id:
         - sensor.wp_ubergangszeit_status
         - switch.wp_ubergangszeit
+- title: Günstiger Strom
+  path: guenstig
+  icon: mdi:cash-clock
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    column_span: 2
+    cards:
+    - type: markdown
+      title: Was „Günstiger Strom“ gerade macht
+      grid_options:
+        columns: full
+      content: |-
+        {% macro n(v, d=0) %}{{ '–' if v is none or v is undefined else ('%.*f' | format(d, v)) | replace('.', ',') }}{% endmacro %}{% set M = ['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'] %}{% set a = states.sensor.wp_gs_status.attributes if states.sensor.wp_gs_status else {} %}{% set st = states('sensor.wp_gs_status') %}## {{ {'PV-Überschuss': '☀️ Ich heize mit deinem PV-Überschuss', 'Akku': '🔋 Ich heize mit deinem Akku-Strom', 'günstiger Netzstrom': '🟢 Ich heize mit günstigem Netzstrom', 'sparen': '🔴 Kein günstiger Strom, ich heize sparsam', 'normal': '⚪ Ich heize ganz normal'}.get(st, '⏸️ ausgeschaltet') }}
+        {% if st != 'aus' %}{{ a.grund }}{% if a.seit %} · seit {{ a.seit }}{% endif %}
+        {% endif %}
+        {% for h in a.hinweise or [] %}<ha-alert alert-type="warning">{{ h }}</ha-alert>
+        {% endfor %}
+        | | jetzt |
+        |:--|--:|
+        | Raum (Mittel 1 h) / Soll | {{ n(a.raum, 1) }} / {{ n(a.raum_soll, 1) }} °C |
+        | Raum darf gehen bis | {{ n((a.raum_soll or 0) + a.plus, 1) if a.plus | default(0) else n(a.untergrenze, 1) if st == 'sparen' else n(a.raum_soll, 1) }} °C |
+        | Verschiebung der Heizkurve | {{ '%+.1f' | format(a.verschiebung | default(0, true)) | replace('.', ',') }} K |
+        | P09 in der WP / Ziel der Regelung | {{ n(a.p09, 1) }} / {{ n(a.ziel_p09, 1) }} K |
+        | Nachtmodus | {{ 'ausgesetzt, kommt danach wieder' if a.nacht_ausgesetzt | default(false) else 'nicht verändert' }} |
+        | Warmwasser-Soll | {{ n(a.ww_soll, 0) }} °C{% if a.ww_basis is not none and a.ww_basis is defined %} (danach wieder {{ n(a.ww_basis, 0) }} °C){% endif %} |
+        {% if a.ueberschuss_w is not none and a.ueberschuss_w is defined %}| PV-Überschuss (ohne WP gerechnet) | {{ n(a.ueberschuss_w, 0) }} W |
+        {% endif %}{% if a.soc is not none and a.soc is defined %}| Akku | {{ n(a.soc, 0) }} % |
+        {% endif %}{% if a.prognose_morgen is not none and a.prognose_morgen is defined %}| PV-Prognose heute noch / morgen | {{ n(a.prognose_rest, 1) }} / {{ n(a.prognose_morgen, 1) }} kWh |
+        {% endif %}{% if a.preis is not none and a.preis is defined %}| Strompreis | {{ n(a.preis, 3) }} |
+        {% endif %}{% if a.sg_an | default(false) %}| SG-Ready | eingeschaltet (P201), hat Vorrang |
+        {% endif %}
+    - type: markdown
+      title: Stromverbrauch der WP je Stufe
+      grid_options:
+        columns: full
+      content: |-
+        {% macro n(v, d=0) %}{{ '–' if v is none or v is undefined else ('%.*f' | format(d, v)) | replace('.', ',') }}{% endmacro %}{% set M = ['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'] %}{% set t = state_attr('sensor.wp_gs_status', 'tage') or [] %}{% if t %}
+
+        <table width="100%"><tr><td><b>Tag</b></td><td align="right"><b>PV</b></td><td align="right"><b>Akku</b></td><td align="right"><b>Netz</b></td><td align="right"><b>Normal</b></td><td align="right"><b>Sparen</b></td><td align="right"><b>Günstig</b></td></tr>{% for d in t %}<tr><td>{{ d.tag }}</td><td align="right">{{ n(d.pv, 1) }}</td><td align="right">{{ n(d.akku, 1) }}</td><td align="right">{{ n(d.netz, 1) }}</td><td align="right">{{ n(d.normal, 1) }}</td><td align="right">{{ n(d.teuer, 1) }}</td><td align="right">{{ n(d.anteil, 0) }} %</td></tr>{% endfor %}</table>
+
+        <small>Strom der WP in kWh, während die Stufe galt. „Netz“ = günstiger Netzstrom, „Günstig“ = Anteil von PV, Akku und günstigem Netzstrom. Woher der Strom wirklich kam, steht auf der Seite „PV“.</small>{% else %}Wird gezählt, sobald die Funktion eingeschaltet ist.{% endif %}
+    - type: custom:avarma-list-card
+      title: Verlauf
+      entity: sensor.wp_gs_status
+      attribute: verlauf
+      rows: 8
+      empty: Noch keine Änderungen.
+      grid_options:
+        columns: full
+    - type: markdown
+      title: So funktioniert es
+      grid_options:
+        columns: full
+      content: |-
+        <ha-alert alert-type="info">Neue Funktion in der Testphase. Bitte die ersten Tage Raumtemperatur und Kompressorstarts im Blick behalten.</ha-alert>
+
+        **Die vier Stufen**, es gilt die erste, die zutrifft:
+        1. ☀️ **PV-Überschuss:** Es bleibt Sonnenstrom übrig (gerechnet, als liefe die WP nicht).
+        2. 🔋 **Akku:** Der Ladestand ist hoch genug und laut Prognose kommt bald genug Sonne, um ihn wieder zu füllen. Bezieht das Haus trotzdem Netzstrom, pausiert die Stufe 2 h.
+        3. 🟢 **Günstiger Netzstrom:** feste Zeiten oder Preissensor. Kommt bald Sonne, wird weniger oder gar nicht überheizt, damit Platz für den eigenen Strom bleibt.
+        4. 🔴 **Nichts davon:** Der Raum darf etwas abkühlen, aber nie unter die Untergrenze. Ist sie erreicht, wird normal geheizt, egal was der Strom kostet.
+
+        Treffen mehrere Quellen gleichzeitig zu, gilt der größte Wert für „Raum wärmer“. Ohne nötige Messwerte wird normal geheizt.
+
+        **Heizung:** Die Heizkurve wird um „Raum wärmer“ bzw. „Raum kühler“ × „Vorlauf je K Raum“ verschoben. Geschrieben wird höchstens alle 30 min und nur in kleinen Schritten. Beim Absenken wartet die Regelung bis zu 60 min, bis der Vorlauf unter dem neuen Soll liegt, damit der Kompressor möglichst weiterläuft. Innerhalb der erlaubten Schwankung lernt die Raum-Nachführung nicht dagegen.
+
+        **Sonniger Tag ab:** So viel kWh muss die Prognose melden, damit Akku und Überschuss zu erwarten sind. Faustregel: Tagesverbrauch des Hauses plus das, was in den Akku passt. Vormittags zählt der Rest von heute, später der nächste Tag.
+
+        **Nachtmodus aussetzen:** Der Nachtmodus der WP (P17) drosselt den Kompressor. Mit dem Schalter wird er in den Stufen 1 bis 3 ausgeschaltet und danach wieder eingeschaltet. Die WP ist in dieser Zeit lauter.
+
+        **Warmwasser:** Das Soll (P04) wird angehoben und danach auf den alten Wert zurückgestellt, höchstens bis P35 (darüber würde nur der Heizstab heizen). Änderst du es inzwischen von Hand, bleibt dein Wert.
+
+        <small>Fällt Home Assistant in der günstigen Zeit aus, bleiben Nachtmodus aus und Warmwasser-Soll oben, bis es wieder läuft. Vor dem Entfernen der Integration die Funktion ausschalten, dann wird alles zurückgestellt.</small>
+  - type: grid
+    cards:
+    - type: entities
+      title: Günstiger Strom
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: switch.wp_gs_on
+        name: Günstiger Strom nutzen
+      - type: section
+        label: Was soll passieren?
+      - entity: switch.wp_gs_heizen
+        name: Heizung verschieben
+      - entity: switch.wp_gs_ww
+        name: Warmwasser-Soll anheben
+      - entity: switch.wp_gs_nacht_aus
+        name: Nachtmodus aussetzen
+    - type: entities
+      title: 1 · ☀️ PV-Überschuss
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: switch.wp_gs_pv
+        name: PV-Überschuss nutzen
+      - entity: number.wp_gs_raum_pv
+        name: Raum wärmer um
+      - entity: number.wp_gs_pv_w
+        name: Ab Überschuss
+      - entity: number.wp_gs_pv_min
+        name: Mittelwert über
+      - entity: switch.wp_gs_akku
+        name: Akku-Ladung zählt als Überschuss
+    - type: entities
+      title: 2 · 🔋 Akku
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: switch.wp_gs_akku_an
+        name: Akku-Strom nutzen
+      - entity: number.wp_gs_raum_akku
+        name: Raum wärmer um
+      - entity: number.wp_gs_akku_soc
+        name: Ab Ladestand
+      - entity: switch.wp_gs_akku_ww
+        name: Auch Warmwasser anheben
+    - type: entities
+      title: 3 · 🟢 Günstiger Netzstrom
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: switch.wp_gs_zeit
+        name: Feste Zeiten (z. B. Nachttarif)
+      - entity: switch.wp_gs_preis
+        name: Preissensor (Tibber, aWATTar …)
+      - entity: number.wp_gs_raum_plus
+        name: Raum wärmer um
+      - entity: number.wp_gs_raum_sonne
+        name: … wenn bald Sonne kommt
+    - type: entities
+      title: Feste Zeiten
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: time.wp_gs_von1
+        name: Günstig von
+      - entity: time.wp_gs_bis1
+        name: bis
+      - entity: time.wp_gs_von2
+        name: Zweites Fenster von
+      - entity: time.wp_gs_bis2
+        name: bis (gleich = aus)
+      visibility:
+      - condition: state
+        entity: switch.wp_gs_zeit
+        state: 'on'
+    - type: entities
+      title: Preissensor
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: number.wp_gs_preis_guenstig
+        name: Günstig bis
+      - entity: number.wp_gs_preis_teuer
+        name: Teuer ab
+      - type: section
+        label: 'Gleiche Einheit wie der Sensor (€ oder ct). Sensor wählen: Avarma → Konfigurieren'
+      visibility:
+      - condition: state
+        entity: switch.wp_gs_preis
+        state: 'on'
+    - type: entities
+      title: '4 · 🔴 Nichts davon: sparsam heizen'
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: switch.wp_gs_sparen
+        name: Raum abkühlen lassen
+      - entity: number.wp_gs_raum_minus
+        name: Höchstens kühler um
+      - entity: number.wp_gs_raum_min
+        name: Aber nie kühler als
+    - type: entities
+      title: PV-Prognose
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: switch.wp_gs_prognose
+        name: Prognose beachten
+      - entity: number.wp_gs_sonne_kwh
+        name: Sonniger Tag ab
+    - type: entities
+      title: Heizung
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: number.wp_gs_kurve_k
+        name: Vorlauf je K Raum
+      - entity: number.wp_gs_rampe_hoch
+        name: Anheben höchstens je 30 min
+      - entity: number.wp_gs_rampe_runter
+        name: Absenken höchstens je 30 min
+      visibility:
+      - condition: state
+        entity: switch.wp_gs_heizen
+        state: 'on'
+    - type: entities
+      title: Warmwasser
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: number.wp_gs_ww_soll
+        name: Warmwasser-Soll bei günstigem Strom
+      visibility:
+      - condition: state
+        entity: switch.wp_gs_ww
+        state: 'on'
+    - type: entities
+      title: Umschalten
+      show_header_toggle: false
+      state_color: true
+      grid_options:
+        columns: full
+      entities:
+      - entity: number.wp_gs_dauer
+        name: Mindestdauer je Stufe (PV, Akku, Preis)
 - title: PV
   path: pv
   icon: mdi:solar-power-variant

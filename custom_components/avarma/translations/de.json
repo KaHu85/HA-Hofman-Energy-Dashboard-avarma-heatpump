@@ -49,6 +49,10 @@
           "battery_sensor": "Akkuleistung (W, + = Laden, − = Entladen, wie Victron; mehrere werden addiert) – trennt Akku- und PV-Anteil am WP-Strom, leer = PV/Akku gemeinsam",
           "battery_invert": "Akku-Sensor zählt umgekehrt (+ = Entladen, z. B. manche Hybrid-Wechselrichter)",
           "pv_sensor": "PV-Leistung (W, optional; mehrere, z. B. Wechselrichter oder Strings, werden addiert) – dann bekommt die WP Netz, Akku und PV anteilig wie das ganze Haus, leer = Netz zuerst",
+          "soc_sensor": "Ladestand des Hausakkus (%, optional) – für die Akku-Stufe von „Günstiger Strom“",
+          "prognose_heute": "PV-Prognose: heute noch zu erwarten (kWh, optional, z. B. Victron-Portal, Forecast.Solar, Solcast; mehrere Dachflächen werden addiert) – für „Günstiger Strom“",
+          "prognose_morgen": "PV-Prognose: morgen (kWh, optional; mehrere werden addiert) – für „Günstiger Strom“",
+          "preis_sensor": "Strompreis jetzt (optional, z. B. Tibber oder aWATTar) – für „Günstiger Strom“ mit Preissensor",
           "outdoor_sensor": "Eigener Außenfühler (optional) – statt des WP-Fühlers für eigene Regelung und Heizwärmebedarf",
           "aussen_anzeigen": "Eigenen Außenfühler auch auf der Startseite anzeigen (Display und Hauptbild) statt des WP-Fühlers",
           "room_sensors": "Raumfühler für die eigene Regelung (einer oder mehrere, gerechnet wird mit dem Mittelwert)",
@@ -78,6 +82,7 @@
     },
     "error": {
       "uz_code_noetig": "Die Übergangszeit ist eingeschaltet. Ohne Techniker-Code könnte sie die Normalwerte nicht zurückschreiben – bitte zuerst auf der Seite „Übergangszeit“ ausschalten (und warten, bis „Normalwerte – alle Werte passen“ steht).",
+      "fuehler_selten": "Raumfühler meldet sich zu selten für die Regelung: {fuehler}. Bitte entfernen und einen Fühler wählen, der mindestens alle 4 Stunden einen Wert schickt.",
       "zaehler_noetig": "Eigene Zähler: Für „eigener Zähler“ bitte einen Zähler auswählen.",
       "spannung_noetig": "Spannung: Für „eigener Sensor“ bitte einen Spannungssensor auswählen."
     }

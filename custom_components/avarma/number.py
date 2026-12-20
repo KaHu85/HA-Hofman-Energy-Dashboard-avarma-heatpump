@@ -14,6 +14,7 @@ from homeassistant.util import slugify
 from .const import DOMAIN
 from .einsparung import HAUS, PRICES
 from .entity import AvarmaEntity
+from .guenstig import ZAHLEN
 from .params import P, addr, id_name
 
 
@@ -154,6 +155,30 @@ class UebergangNumber(AvarmaEntity, NumberEntity):
         await self.coordinator.async_uebergang_wert(self.field, value)
 
 
+class GuenstigNumber(AvarmaEntity, NumberEntity):
+    """Einstellungen von „Günstiger Strom“ (nur in Home Assistant gespeichert)."""
+
+    _attr_mode = NumberMode.BOX
+
+    def __init__(self, c, field, name, unit, mn, mx, step) -> None:
+        super().__init__(c, f"gs_{field}", name)
+        self.field = field
+        self.pin(f"number.wp_gs_{field}")
+        self._attr_native_min_value, self._attr_native_max_value, self._attr_native_step = mn, mx, step
+        self._attr_native_unit_of_measurement, self._attr_icon = unit, "mdi:tune-vertical"
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self):
+        return self.coordinator.gs[self.field]
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.async_gs_set(self.field, value)
+
+
 def _uz_numbers(c) -> list:
     from .uebergang import STUFE_HZ, STUFE_TEMP, STUFEN, TEMP, WERTE
 
@@ -181,4 +206,5 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         + [RegelSollNumber(c, "regelung_raum_soll", "Regelung Raum-Soll", "soll", 22.0, 15, 26, 0.1, "°C", "mdi:home-thermometer"),
            RegelSollNumber(c, "regelung_max", "Regelung max. Verschiebung", "max", 5.0, 2, 10, 0.5, "K", "mdi:arrow-expand-vertical")]
         + _rg_fein_numbers(c)
-        + _uz_numbers(c))
+        + _uz_numbers(c)
+        + [GuenstigNumber(c, k, *v[:5]) for k, v in ZAHLEN.items()])

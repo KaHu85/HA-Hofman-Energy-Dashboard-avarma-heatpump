@@ -16,16 +16,20 @@ CONF_BATTERY_SENSOR = "battery_sensor"  # Akkuleistung in W (+ = Laden, − = En
 CONF_AUSSEN_ANZEIGE = "aussen_anzeigen"  # eigenen Außenfühler auf der Startseite statt des WP-Fühlers zeigen
 CONF_BATTERY_INVERT = "battery_invert"  # Akku-Sensor zählt umgekehrt (+ = Entladen)
 CONF_PV_SENSOR = "pv_sensor"  # PV-Leistung in W (eine oder mehrere, addiert) – dann anteilige Aufteilung Netz/Akku/PV
+CONF_SOC_SENSOR = "soc_sensor"  # Ladestand des Hausakkus in %
+CONF_PROGNOSE_HEUTE = "prognose_heute"  # PV-Prognose: heute noch zu erwarten (kWh)
+CONF_PROGNOSE_MORGEN = "prognose_morgen"  # PV-Prognose für morgen (kWh)
+CONF_PREIS_SENSOR = "preis_sensor"  # aktueller Strompreis (Tibber, aWATTar …) für „Günstiger Strom“
 CONF_OUTDOOR_SENSOR = "outdoor_sensor"  # eigener Außenfühler (Regelung, Heizwärmebedarf)
 CONF_ROOM_SENSORS = "room_sensors"  # Raumfühler für die eigene Regelung (Mittelwert)
 CONF_WEATHER = "weather_entity"  # Wetter mit Stundenprognose (Vorladen vor Frost)
 CONF_MODELL = "modell"  # Modell der WP (Werkseinstellungen in der Parameter-Spalte „Werk“)
 CONF_PAGES = "pages"  # wählbare Seiten im Dashboard (Pfad der Ansicht → Name)
-PAGES = {"regelung": "Regelung", "uebergang": "Übergangszeit", "pv": "PV", "einsparungen": "Einsparungen",
+PAGES = {"regelung": "Regelung", "uebergang": "Übergangszeit", "guenstig": "Günstiger Strom", "pv": "PV", "einsparungen": "Einsparungen",
          "zeitprogramm": "Zeitprogramm", "warmwasser": "Warmwasser (nur mit Speicher, P63 = 1)", "kaeltekreis": "Kältekreis",
          "diagnose": "Diagnose"}
 CONF_REIHENFOLGE = "reihenfolge"  # Reihenfolge der Reiter (Arbeitsstatus bleibt immer vorn)
-REIHENFOLGE = {"takte": "Takte & Energie", "regelung": "Regelung", "uebergang": "Übergangszeit", "pv": "PV",
+REIHENFOLGE = {"takte": "Takte & Energie", "regelung": "Regelung", "uebergang": "Übergangszeit", "guenstig": "Günstiger Strom", "pv": "PV",
                "einsparungen": "Einsparungen", "zeitprogramm": "Zeitprogramm", "warmwasser": "Warmwasser", "kaeltekreis": "Kältekreis",
                "parameter": "Parameter", "diagnose": "Diagnose", "fehler": "Fehler"}
 
@@ -50,7 +54,7 @@ UNLOCK_MINUTES = 15
 
 STATIC_URL = "/avarma_static"
 
-PLATFORMS = ["sensor", "binary_sensor", "number", "select", "switch", "button", "text"]
+PLATFORMS = ["sensor", "binary_sensor", "number", "select", "switch", "button", "text", "time"]
 
 # Register (Spalte "Decimal" der Hofman-Liste)
 REG_ON = 4096

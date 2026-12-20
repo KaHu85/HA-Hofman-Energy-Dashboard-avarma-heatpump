@@ -79,9 +79,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
 
     regel = {k: c.rg_info.get(k) for k in (
         "raum_mittel", "raum_3h", "raum_1h", "raum_soll", "aussen_wp", "steigung", "grundwert", "nacht", "nacht_dauerhaft",
-        "nacht_vl_defizit", "raum", "sonne", "vorladen", "prognose", "tag", "ziel", "p09", "p08", "max", "profil", "fein",
+        "nacht_vl_defizit", "raum", "sonne", "vorladen", "prognose", "tag", "strom", "ziel", "p09", "p08", "max", "profil", "fein",
         "kurve", "kurve_punkte")}
     fuell = c.fuellung()
+    gs = {k: v for k, v in c.gs.items() if k not in ("preis_guenstig", "preis_teuer", "log", "kwh")}
     return {
         "erstellt": dt_util.now().isoformat(timespec="seconds"),
         "software": {"platine_4353": c.u(4353), "platine_4615": c.u(4615), "display_4616": c.u(4616), "display_4110": c.u(4110),
@@ -95,7 +96,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         "fehler": {"aktiv": c.fault_list(), "speicher": c.fault_history()},
         "kaeltekreis": {"fuellung": fuell[0], "fuellung_details": fuell[1], "richtbereich": c.kk_bereich(),
                         "momentaufnahmen": [",".join(str(x) for x in b) for b in c.acc.get("kk_buf") or []]},
-        "regelung": {"an": bool(c.rg.get("on")), **regel},
+        "regelung": {"an": bool(c.rg.get("on")), **regel}, "guenstiger_strom": gs,
         "uebergangszeit": {k: c.uz.get(k) for k in ("on", "aktiv", "stufen_on", "stufe", "normal")},
         "tage": c.rg.get("tag_hist", []), "schreibvorgaenge": c.schreib_info(), "verlauf": verlauf,
     }

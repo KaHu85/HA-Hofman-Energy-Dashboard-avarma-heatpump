@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timedelta
 import logging
+import math
 import time
 from typing import Any
 
@@ -23,6 +24,7 @@ from .const import (
 )
 from .modbus import AvarmaModbus, ModbusError
 from . import const as _const
+from . import guenstig as G
 from .params import P as PARAMS, addr
 
 _LOGGER = logging.getLogger(__name__)
@@ -74,6 +76,7 @@ ZWANG_ABSTAND_S = 30 * 60      # Zwangsabtauung frühestens so lange nach dem En
 ZWANG_MAX, ZWANG_FENSTER_S = 2, 3 * 3600  # höchstens 2 Zwangsabtauungen in 3 Stunden
 ZWANG_WARTE_S = 4 * 60         # so lange auf den Beginn der Abtauung warten, sonst „nicht gestartet“
 RAUM_STILL_S = 4 * 3600  # Raumfühler gilt als ausgefallen, wenn er so lange nichts gemeldet hat (manche melden nur bei Änderung: 3 h Lücke gesehen)
+RAUM_PAUSEN = 2.5  # Schlafende Fühler (Shelly H&T): erst nach so vielen ausgelassenen Meldeabständen ausgefallen
 RAUM_MELDEN_S = 15 * 60  # erst melden, wenn der Ausfall so lange dauert
 HZ_RUHIG_S, HZ_RUHIG_SPANNE = 600, 4  # Füllmengen-Proben nur, wenn die Frequenz 10 min lang höchstens 4 Hz schwankt
 VOR_ABTAU_S = 30 * 60  # Ventil-Proben so lange vor einem Abtau-Beginn zählen nicht für „EEV am Anschlag/offen“
@@ -104,6 +107,24 @@ def quellen_teilen(e: float, d_s: float, g: float | None, b: float, pv: float | 
             return e * fg, e * min(dis / haus, 1.0 - fg)
     gk = min(e, imp * d_s / 3_600_000)
     return gk, min(e - gk, dis * d_s / 3_600_000)
+
+
+def meldeabstand(hass, entity_id: str) -> int:
+    """Bekannter Meldeabstand eines schlafenden Batteriefühlers in s (Shelly: sleep_period), sonst 0."""
+    from homeassistant.helpers import entity_registry as er
+
+    ent = er.async_get(hass).async_get(entity_id)
+    entry = hass.config_entries.async_get_entry(ent.config_entry_id) if ent and ent.config_entry_id else None
+    try:
+        return int(entry.data.get("sleep_period") or 0) if entry else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def zu_selten(hass, entity_id: str) -> int:
+    """Meldeabstand in h, wenn der Fühler sich für die Regelung zu selten meldet, sonst 0."""
+    s = meldeabstand(hass, entity_id)
+    return round(s / 3600) if s > RAUM_STILL_S else 0
 
 
 class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
@@ -144,6 +165,10 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self._kb_mittel: dict[str, list] = {}  # je Kennwert: (ts, Wert) der letzten 5 min
         self._kk_stoer = 0.0  # monotonic: zuletzt Abtauen/Ölrückführung/Kühlen
         self._saved_at = 0.0
+        self._gs_pv: list[tuple[float, float]] = []  # PV-Überschuss der letzten Minuten (Günstiger Strom)
+        self._gs_netz: list[tuple[float, float]] = []
+        self._gs_ts: float | None = None
+        self.gs_info: dict[str, Any] = {}
 
     # ------------------------------------------------------------ Register
     def u(self, addr: int) -> int | None:
@@ -1495,8 +1520,14 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                             "seit": dt_util.as_local(st.last_changed).strftime("%d.%m. %H:%M") if st else None})
                 continue
             zuletzt = getattr(st, "last_reported", None) or st.last_updated
-            if (jetzt - zuletzt).total_seconds() > RAUM_STILL_S:
-                aus.append({"entity": e, "name": name, "grund": f"meldet seit über {RAUM_STILL_S // 3600} h nichts mehr (letzter Wert {v:.1f} °C)".replace(".", ",", 1),
+            # Schläft länger, als die Regelung auf einen Wert warten kann: kein Ausfall, aber ungeeignet (zählt nie mit)
+            if h := zu_selten(self.hass, e):
+                aus.append({"entity": e, "name": name, "grund": f"meldet nur alle {h} h, für die Regelung ungeeignet", "ungeeignet": True,
+                            "seit": dt_util.as_local(zuletzt).strftime("%d.%m. %H:%M")})
+                continue
+            still = max(RAUM_STILL_S, RAUM_PAUSEN * meldeabstand(self.hass, e))
+            if (jetzt - zuletzt).total_seconds() > still:
+                aus.append({"entity": e, "name": name, "grund": f"meldet seit über {still / 3600:.0f} h nichts mehr (letzter Wert {v:.1f} °C)".replace(".", ",", 1),
                             "seit": dt_util.as_local(zuletzt).strftime("%d.%m. %H:%M")})
                 continue
             ok.append((e, v))
@@ -1512,7 +1543,8 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
     def _raumfuehler_melden(self, now_ts: float) -> None:
         """Ausfall eines Raumfühlers ab RAUM_MELDEN_S melden (HA-Glocke, optional Benachrichtigungsdienst), Rückkehr auch."""
         rf = self.raumfuehler()
-        aus = {a["entity"]: a for a in rf["aus"]}
+        # Ungeeignete (zu selten) sind kein Ausfall: nur melden, wenn sonst kein Fühler liefert
+        aus = {a["entity"]: a for a in rf["aus"] if not a.get("ungeeignet") or not rf["ok"]}
         seit = self.__dict__.setdefault("_rf_seit", {})
         for e in list(seit):
             if e not in aus:
@@ -1716,6 +1748,253 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                 "ein": self.u(REG_ON) == 1 if self.u(REG_ON) is not None else None,
                 "warmwasser_moeglich": None if self.u(addr(63)) is None else self.u(addr(63)) == 1}
 
+    # ------------------------------------------------------------ Günstiger Strom
+    @property
+    def gs(self) -> dict[str, Any]:
+        gs = self.acc.setdefault("gs", {})
+        for k, v in G.standard().items():
+            gs.setdefault(k, v)
+        return gs
+
+    def _gs_log(self, text: str, ok: bool = True) -> None:
+        log = self.gs["log"]
+        log.append({"zeit": dt_util.now().strftime("%d.%m. %H:%M"), "text": text, "ok": ok})
+        del log[:-30]
+        logbook.async_log_entry(self.hass, "Wärmepumpe", f"Günstiger Strom: {text}", DOMAIN)
+        self._store.async_delay_save(lambda: self.acc, 5)
+
+    async def async_gs_set(self, key: str, value) -> None:
+        self.gs[key] = value
+        if key == "on":
+            self._gs_log("eingeschaltet" if value else "ausgeschaltet")
+        self.gs["sofort"] = True  # Änderungen von Hand gelten gleich, ohne Mindestdauer
+        self._store.async_delay_save(lambda: self.acc, 5)
+        await self.async_gs_tick()
+        await self.async_regelung_tick()
+
+    def strompreis(self) -> float | None:
+        return self._zahl(_const.CONF_PREIS_SENSOR)
+
+    def _zahl(self, key: str) -> float | None:
+        ent = self.entry.options.get(key)
+        st = self.hass.states.get(ent) if ent else None
+        try:
+            v = float(st.state)
+        except (AttributeError, TypeError, ValueError):
+            return None
+        return v if math.isfinite(v) else None
+
+    def _prognose_kwh(self, key: str) -> float | None:
+        """PV-Prognose in kWh; mehrere Sensoren (Dachflächen) werden addiert."""
+        ents, summe = self.entry.options.get(key) or [], 0.0
+        for ent in ents:
+            st = self.hass.states.get(ent)
+            try:
+                v = float(st.state)
+            except (AttributeError, TypeError, ValueError):
+                return None
+            if not math.isfinite(v):
+                return None
+            summe += v * {"Wh": 0.001, "MWh": 1000}.get(st.attributes.get("unit_of_measurement"), 1)
+        return round(summe, 1) if ents else None
+
+    async def async_gs_tick(self) -> None:
+        """Jede Minute: Stufe bestimmen, Nachtmodus und Warmwasser stellen. Die Heizung verschiebt die eigene Regelung."""
+        lock = self.__dict__.setdefault("_gs_lock", asyncio.Lock())
+        async with lock:
+            if await self._gs_tick():
+                self.rg["write_ts"] = 0.0  # neue Stufe: erster Schritt der Rampe sofort
+                self.hass.async_create_task(self.async_regelung_tick())
+        self.async_update_listeners()
+
+    async def _gs_tick(self) -> bool:
+        gs, ts, now = self.gs, time.time(), dt_util.now()
+        if gs["on"] and self.seite_aus("guenstig"):
+            gs["on"] = False
+            self._gs_log("ausgeschaltet (Seite in den Optionen abgewählt)")
+        alt = gs["stufe"] if gs["stufe"] in G.NAMEN else "aus"
+        zeit = G.zeit_aktiv(gs, now.hour * 60 + now.minute)
+        preis = self.strompreis()
+        wp = self.electric_power()
+        ueb = G.ueberschuss(self._grid_signed(), self._batt_signed(), wp or 0.0, gs["akku"])
+        fenster = gs["pv_min"] * 60
+        self._gs_pv = [x for x in self._gs_pv if ts - x[0] <= fenster] + ([(ts, ueb)] if ueb is not None else [])
+        voll = bool(self._gs_pv) and ts - self._gs_pv[0][0] >= fenster - 90
+        mittel = sum(x[1] for x in self._gs_pv) / len(self._gs_pv) if voll else None
+        pv_vorher = bool(gs.get("pv_an"))
+        pv = pv_vorher if mittel is None and ueb is not None else G.pv_aktiv(pv_vorher, mittel, gs["pv_w"])
+        # Akku: Ladestand und Prognose; zieht das Haus trotzdem Netzstrom, liefert der Akku nicht (Reserve erreicht)
+        soc, netz = self._zahl(_const.CONF_SOC_SENSOR), self._grid_signed()
+        rest, morgen = self._prognose_kwh(_const.CONF_PROGNOSE_HEUTE), self._prognose_kwh(_const.CONF_PROGNOSE_MORGEN)
+        self._gs_netz = [x for x in self._gs_netz if ts - x[0] <= fenster] + ([(ts, netz)] if netz is not None else [])
+        leer = False
+        if alt == "akku" and ts - gs["seit"] >= fenster and self._gs_netz and ts - self._gs_netz[0][0] >= fenster - 90 \
+                and sum(x[1] for x in self._gs_netz) / len(self._gs_netz) > G.AKKU_NETZ_W:
+            gs["akku_pause"], leer = ts + G.AKKU_PAUSE_S, True
+        akku = ts >= gs.get("akku_pause", 0) and G.akku_bereit(
+            bool(gs.get("akku_ok")), soc, gs, G.sonne_naechste(now.hour, rest, morgen, 12))
+        gs["akku_ok"] = akku
+        bald = G.sonne_naechste(now.hour, rest, morgen, 18)
+        sonnig = bald is not None and bald >= gs["sonne_kwh"]
+        daten = bool(gs["zeit"] or (gs["preis"] and preis is not None) or (gs["pv"] and ueb is not None) or (gs["akku_an"] and soc is not None))
+        if not gs["on"]:
+            neu, grund, quellen, plus = "aus", "ausgeschaltet", [], 0.0
+        else:
+            neu, grund, quellen, plus = G.stufe(gs, zeit, preis, pv, akku, sonnig, daten)
+        # Mindestdauer gegen Hin und Her (Wolken, Preis an der Grenze); feste Zeiten, leerer Akku und „aus“ gelten sofort
+        zeit_wechsel = bool(gs["zeit"] and gs.get("zeit_an") is not None and zeit != gs["zeit_an"])
+        if neu != alt and "aus" not in (neu, alt) and not zeit_wechsel and not leer and not gs.pop("sofort", False) and ts - gs["seit"] < gs["dauer"] * 60:
+            neu, grund = alt, f"{gs.get('grund', '')} (Mindestdauer)".replace(" (Mindestdauer) (Mindestdauer)", " (Mindestdauer)")
+            quellen, plus = gs.get("quellen", []), gs.get("plus", 0.0)
+        else:
+            gs["zeit_an"], gs["pv_an"] = zeit, pv
+        gs["quellen"], gs["plus"] = quellen, plus
+        # Stromverbrauch je Stufe (zur Kontrolle, ob die Verschiebung wirkt)
+        if self._gs_ts is not None and gs["on"] and wp is not None and alt != "aus":
+            t = gs.setdefault("kwh", {}).setdefault(now.date().isoformat(), {})
+            t[alt] = round(t.get(alt, 0.0) + wp * min(ts - self._gs_ts, 120) / 3_600_000, 4)
+            for k in sorted(gs["kwh"])[:-60]:
+                del gs["kwh"][k]
+        self._gs_ts = ts
+        gs.pop("sofort", None)
+        if neu != alt:
+            gs["seit"] = ts
+            self._gs_netz = []  # Netzbezug für die Akku-Stufe neu messen
+            if leer:
+                self._gs_log("Akku liefert nicht (Haus bezieht Netzstrom), 2 h Pause für die Akku-Stufe")
+            if neu != "aus" and (alt != "aus" or neu != "normal"):
+                self._gs_log(f"jetzt {G.NAMEN[neu]} ({grund})")
+        gs["stufe"], gs["grund"] = neu, grund
+        info = {"grund": grund, "preis": preis, "ueberschuss_w": None if ueb is None else round(ueb),
+                "ueberschuss_mittel_w": None if mittel is None else round(mittel), "soc": soc, "prognose_rest": rest,
+                "prognose_morgen": morgen, "sonnig": sonnig, "akku_pause": ts < gs.get("akku_pause", 0), "daten": daten}
+        if self.u(REG_ON) is not None and ts >= gs.get("pause_bis", 0):
+            try:
+                await self._gs_nacht(bool(quellen) and gs["nacht_aus"])
+                await self._gs_ww(gs["ww"] and any(x != "akku" or gs["akku_ww"] for x in quellen))
+            except HomeAssistantError as err:
+                gs["pause_bis"] = ts + 600
+                self._gs_log(f"Schreiben fehlgeschlagen, neuer Versuch in 10 min ({err})", ok=False)
+        self.gs_info = info
+        return neu != alt
+
+    async def _gs_nacht(self, aussetzen: bool) -> None:
+        """Nachtmodus (P17) in günstiger Zeit aussetzen und danach wieder einschalten."""
+        gs, p17 = self.gs, self.s(addr(17))
+        if p17 is None:
+            return
+        if gs.get("nacht_weg"):
+            if p17 == 1 and gs.pop("nacht_unklar", False):  # Ausschalten kam nicht an → normal neu versuchen
+                gs["nacht_weg"] = False
+            elif p17 == 1:  # von Hand wieder eingeschaltet: bis zum Ende der günstigen Zeit so lassen
+                gs["nacht_weg"], gs["nacht_hand"] = False, True
+                self._gs_log("Nachtmodus wurde von Hand eingeschaltet – bleibt an")
+            elif not aussetzen:
+                await self.async_write(addr(17), 1, wer="Günstiger Strom")
+                if self.s(addr(17)) != 1:
+                    raise HomeAssistantError("Nachtmodus P17 von der WP nicht übernommen")
+                gs["nacht_weg"] = False
+                self._gs_log("Nachtmodus wieder eingeschaltet")
+        elif aussetzen and not gs.get("nacht_hand") and p17 == 1 and (self.nacht or self.nacht_dauerhaft):
+            gs["nacht_weg"] = True
+            await self._store.async_save(self.acc)  # vor dem Schreiben merken, falls HA jetzt ausfällt
+            try:
+                await self.async_write(addr(17), 0, wer="Günstiger Strom")
+            except HomeAssistantError:
+                # unklar, ob der Wert ankam: gemerkt lassen und frisch lesen lassen – danach entscheidet der echte Wert
+                gs["nacht_unklar"] = True
+                self.regs.pop(addr(17), None)
+                self._slow_due[0] = 0.0
+                raise
+            if self.s(addr(17)) != 0:
+                gs["nacht_weg"] = False
+                raise HomeAssistantError("Nachtmodus P17 von der WP nicht übernommen")
+            gs.pop("nacht_unklar", None)
+            self._gs_log("Nachtmodus ausgesetzt")
+        if not aussetzen:
+            gs["nacht_hand"] = False
+
+    @property
+    def sg_ww(self) -> bool:
+        """SG-Ready ist aktiv und hat ein eigenes Warmwasser-Soll (P206/P207) – dann nicht dazwischenfunken."""
+        return bool(self.u(addr(201))) and bool(
+            self.u(addr(206)) or ((self.u(_const.REG_WP_VERSION) or 0) <= _const.VERSION_BEKANNT and self.u(addr(207))))
+
+    async def _gs_ww(self, anheben: bool) -> None:
+        """Warmwasser-Soll (P04) in günstiger Zeit anheben und danach auf den vorherigen Wert zurückstellen."""
+        gs, p04 = self.gs, self.s(addr(4))
+        p35 = self.s(addr(35))
+        if p04 is None:
+            return
+        basis = gs.get("ww_base")
+        if basis is not None and p04 not in (gs.get("ww_gesetzt"), basis):
+            gs.update(ww_base=None, ww_hand=True)
+            self._gs_log(f"Warmwasser-Soll wurde von Hand auf {p04} °C gestellt – bleibt so")
+            basis = None
+        anheben = anheben and self.u(addr(63)) == 1 and not self.sg_ww
+        if not anheben:
+            gs["ww_hand"] = False
+            if basis is not None:
+                if p04 != basis:
+                    await self.async_write(addr(4), basis, wer="Günstiger Strom")
+                    if self.s(addr(4)) != basis:
+                        raise HomeAssistantError("Warmwasser-Soll P04 von der WP nicht übernommen")
+                gs["ww_base"] = None
+                self._gs_log(f"Warmwasser-Soll zurück auf {basis} °C")
+            return
+        ziel = G.ww_ziel(gs, None if p35 is None else p35 / 10)
+        start = basis if basis is not None else p04
+        if gs.get("ww_hand") or p04 == max(ziel, start) or p35 is None:
+            return
+        ziel = max(ziel, start)
+        gs.update(ww_base=start, ww_gesetzt=ziel)
+        await self._store.async_save(self.acc)
+        await self.async_write(addr(4), ziel, wer="Günstiger Strom")
+        if self.s(addr(4)) != ziel:
+            raise HomeAssistantError("Warmwasser-Soll P04 von der WP nicht übernommen")
+        self._gs_log(f"Warmwasser-Soll {start} → {ziel} °C")
+
+    def gs_status(self) -> dict[str, Any]:
+        gs, i = self.gs, self.gs_info
+        hinweise = []
+        if gs["on"]:
+            if not (gs["zeit"] or gs["preis"] or gs["pv"] or gs["akku_an"]):
+                hinweise.append("Keine Stromquelle eingeschaltet – es passiert nichts.")
+            if gs["akku_an"] and i.get("soc") is None:
+                hinweise.append("Akku-Strom braucht den Ladestand des Akkus (Optionen → Ladestand).")
+            if gs["prognose"] and (i.get("prognose_rest") is None or i.get("prognose_morgen") is None):
+                hinweise.append("Keine PV-Prognose (Optionen → PV-Prognose)."
+                                + (" Die Akku-Stufe bleibt deshalb aus." if gs["akku_an"] else ""))
+            if i.get("akku_pause"):
+                hinweise.append("Akku-Stufe pausiert bis zu 2 h: Das Haus hat trotzdem Netzstrom bezogen.")
+            if gs["sparen"] and self.rg.get("soll", 22.0) <= gs["raum_min"]:
+                hinweise.append("Die Untergrenze liegt nicht unter dem Raum-Soll – sparsam heizen hat so keine Wirkung.")
+            if gs["preis"] and i.get("preis") is None:
+                hinweise.append("Preissensor liefert keinen Wert (Optionen → Strompreis).")
+            if gs["preis"] and gs["preis_teuer"] <= gs["preis_guenstig"]:
+                hinweise.append("„Teuer ab“ muss über „Günstig bis“ liegen.")
+            if gs["pv"] and i.get("ueberschuss_w") is None:
+                hinweise.append("PV-Überschuss braucht den Netzsensor (Optionen → Netzleistung).")
+            if gs["heizen"] and not self.rg.get("on"):
+                hinweise.append("Heizung verschieben geht nur mit eingeschalteter „Eigener Regelung“ (Seite Regelung).")
+            if self.s(addr(17)) == 1 and not gs["nacht_aus"] and gs["heizen"]:
+                hinweise.append("Der Nachtmodus der WP ist an und drosselt sie in seinem Zeitfenster auch bei günstigem Strom. "
+                                "Dagegen hilft der Schalter „Nachtmodus aussetzen“.")
+            if gs["ww"] and self.u(addr(63)) == 0:
+                hinweise.append("Warmwasser ist an dieser WP aus (P63 = 0).")
+            elif gs["ww"] and self.sg_ww:
+                hinweise.append("SG-Ready steuert das Warmwasser – „Günstiger Strom“ verstellt es deshalb nicht.")
+        tage = [{"tag": f"{k[8:10]}.{k[5:7]}.", **{s: round(v.get(s, 0.0), 1) for s in ("pv", "akku", "netz", "normal", "teuer")},
+                 "anteil": round(100 * sum(v.get(s, 0.0) for s in G.QUELLEN) / g) if (g := sum(v.values())) else None}
+                for k, v in sorted((gs.get("kwh") or {}).items(), reverse=True)[:14]]
+        return {**i, "hinweise": hinweise, "seit": (dt_util.as_local(dt_util.utc_from_timestamp(gs["seit"])).strftime("%d.%m. %H:%M")
+                                                  if gs["seit"] else None),
+                "raum": self.rg_info.get("raum_1h"), "raum_soll": self.rg.get("soll", 22.0), "plus": gs.get("plus", 0.0),
+                "untergrenze": G.untergrenze(gs, self.rg.get("soll", 22.0)), "sg_an": bool(self.u(addr(201))),
+                "verschiebung": self.rg_info.get("strom") if gs["on"] and self.rg.get("on") else 0.0, "ziel_p09": self.rg_info.get("ziel"), "p09": self.p09(),
+                "nacht_ausgesetzt": bool(gs.get("nacht_weg")), "ww_basis": gs.get("ww_base"), "ww_soll": self.s(addr(4)),
+                "tage": tage, "verlauf": list(reversed(gs["log"][-15:]))}
+
     @property
     def rg(self) -> dict[str, Any]:
         return self.acc.setdefault("rg", {"on": False, "soll": 22.0, "max": 5.0, "lern": 0.0, "lern_ts": 0.0, "write_ts": 0.0})
@@ -1832,9 +2111,11 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         # Andere Raumfühler gewählt: Gelerntes passt nicht mehr zu ihnen → Raum-Nachführung neu beginnen
         fuehler = sorted(self.entry.options.get(CONF_ROOM_SENSORS) or [])
         if rg.get("fuehler") is not None and rg["fuehler"] != fuehler:
-            rg.update(lern=0.0, lern_ts=now_ts, room_buf=[])
-            logbook.async_log_entry(self.hass, "Wärmepumpe", "Eigene Regelung: andere Raumfühler gewählt, "
-                                    "Raum-Nachführung beginnt neu bei 0 K", DOMAIN)
+            # Bleibt ein bisheriger Fühler dabei, gilt das Gelernte weiter; nur die Mittelwerte beginnen neu.
+            bleibt = bool(set(rg["fuehler"]) & set(fuehler))
+            rg.update(lern=rg.get("lern", 0.0) if bleibt else 0.0, lern_ts=now_ts, room_buf=[])
+            logbook.async_log_entry(self.hass, "Wärmepumpe", "Eigene Regelung: andere Raumfühler gewählt, " + (
+                f"Gelerntes bleibt ({rg['lern']:+.1f} K)" if bleibt else "Raum-Nachführung beginnt neu bei 0 K"), DOMAIN)
         rg["fuehler"] = fuehler
         # WP aus, nicht im Heizbetrieb oder nicht erreichbar: Raum-Nachführung einfrieren (z. B. nachts Heizen über
         # Pufferspeicher, Sommerpause). Nach einer Pause ab 30 min: Raumpuffer der Pause verwerfen und 2 h Anlauf,
@@ -1917,9 +2198,14 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         nacht_k = R.NACHT_AUSGLEICH if nacht and rg.get("nacht_ausgleich") else 0.0
         lern, lern_ts = R.clamp(rg.get("lern", 0.0), -grenze, grenze), rg.get("lern_ts", 0.0)
         self._raumfuehler_melden(now_ts)
+        # Günstiger Strom: Kurve verschieben; die Raum-Nachführung sieht nur, was über die gewollte Schwankung hinausgeht
+        gs, soll = self.gs, rg.get("soll", 22.0)
+        gs_an = bool(gs["on"] and gs["heizen"] and (gs["zeit"] or gs["preis"] or gs["pv"] or gs["akku_an"]))
+        strom = G.baustein(gs["stufe"], gs, room1h, soll, gs.get("plus", 0.0)) if gs_an else 0.0
+        l3h, l1h, l1h_min = ((G.band(x, soll, gs) for x in (room3h, room1h, room1h_min)) if gs_an else (room3h, room1h, room1h_min))
         if rg.get("on") and not nacht_k and heizt and not anlauf and room is not None:
-            lern, lern_ts = R.lern_schritt(lern, room3h, room1h, rg.get("soll", 22.0), now_ts, lern_ts, grenze,
-                                             sonne + vor + prog, room1h_min, R.tag_fein(fein) if rg.get("tag_on") else fein,
+            lern, lern_ts = R.lern_schritt(lern, l3h, l1h, rg.get("soll", 22.0), now_ts, lern_ts, grenze,
+                                             sonne + vor + prog, l1h_min, R.tag_fein(fein) if rg.get("tag_on") else fein,
                                              hoch_sperre=sperre)
             rg["lern"], rg["lern_ts"] = lern, lern_ts
             # Tagesmittel der Raum-Nachführung (nur im Heizbetrieb) für das Mitwandern des Grundwerts
@@ -1949,14 +2235,14 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                 and heizt and not anlauf and not nacht):
             kp = [p for p in rg.get("kurve_pts", []) if now_ts - p[0] <= 7 * 86400]
             if not kp or now_ts - kp[-1][0] >= 3600:
-                kp.append([now_ts, t_wp, lern, tag])
+                kp.append([now_ts, t_wp, lern, round(abs(tag) + abs(strom), 1)])
             rg["kurve_pts"] = kp
         if rg.get("on") and rg.get("kurve_lernen") and p08 is not None and now.hour >= R.KURVE_STUNDE \
                 and rg.get("kurve_tag") != now.date().isoformat():
             lern = await self._kurve_lernen(p08, t_wp, now_ts, now)
             p08 = rg.get("p08", p08)
         grund = rg.get("base", p09 if p09 is not None else 0.0)
-        target = R.ziel(grund, [lern, sonne, vor, prog, tag], grenze)
+        target = R.ziel(grund, [lern, sonne, vor, prog, tag, strom], grenze)
         if nacht_k:  # außerhalb der Grenze ± max. Verschiebung, sonst fehlt der Ausgleich gerade bei großer Verschiebung
             target = round(R.clamp(target + nacht_k, R.P09_MIN, R.P09_MAX), 1)
         info = {"raum_mittel": room, "raum_3h": room3h, "raum_1h": room1h, "raum_soll": rg.get("soll", 22.0), "aussen_wp": t_wp,
@@ -1967,6 +2253,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                 "raum": lern, "sonne": sonne, "vorladen": vor, "ziel": target, "p09": p09, "max": grenze,
                 "prognose": prog, "prognose_jetzt": prog_jetzt, "prognose_mittel": prog_mittel, "wetter": self.entry.options.get(CONF_WEATHER),
                 "profil": rg.get("profil", "hk"), "fein": dict(fein), "p08": p08,
+                "strom": strom, "strom_on": gs_an, "strom_stufe": G.NAMEN.get(gs["stufe"]),
                 "tag": tag, "tag_on": bool(rg.get("tag_on")), "tag_jetzt": tag_jetzt, "tag_mittel": tag_mittel,
                 "tag_hist": list(reversed(rg.get("tag_hist", [])[-10:])), "kurve_lernen": bool(rg.get("kurve_lernen")),
                 "kurve": rg.get("kurve_info"), "kurve_punkte": len([p for p in rg.get("kurve_pts", [])
@@ -2001,7 +2288,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             bis = dt_util.as_local(dt_util.utc_from_timestamp(gesperrt[1])).strftime("%H:%M")
             info["status"] = f"Takt-Schutz: viele Kompressorstarts – keine Änderung bis {bis}"
         elif R.schreiben(target, p09, now_ts, rg.get("write_ts", 0.0)):
-            neu = R.schritt(target, p09)
+            neu = R.schritt(target, p09, *((gs["rampe_hoch"], gs["rampe_runter"]) if gs_an else ()))
             vl, otc_now = self.s(4366), self.s(4389)
             darf, rg["absenk_seit"] = R.absenkbremse(neu, p09, self.compressor_running, None if vl is None else vl / 10,
                                                      None if otc_now is None else otc_now / 10, rg.get("absenk_seit"), now_ts)
@@ -2015,7 +2302,8 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                     info["status"] = f"aktiv – P09 auf {neu:+.1f} K gesetzt" + (f" (Ziel {target:+.1f} K, in Schritten)" if neu != target else "")
                     logbook.async_log_entry(self.hass, "Wärmepumpe", f"Eigene Regelung: Heizkurve P09 {p09:+.1f} → {neu:+.1f} K "
                                             f"(Raum {lern:+.1f}, Sonne {sonne:+.1f}, Prognose {prog:+.1f}, Vorladen {vor:+.1f}"
-                                            + (f", Wärmste Stunden {tag:+.1f}" if rg.get("tag_on") else "") + ")", DOMAIN)
+                                            + (f", Wärmste Stunden {tag:+.1f}" if rg.get("tag_on") else "")
+                                            + (f", Günstiger Strom {strom:+.1f}" if gs_an else "") + ")", DOMAIN)
                 except Exception as err:  # noqa: BLE001
                     info["status"] = f"Schreiben fehlgeschlagen: {err}"
         elif p09 is not None and abs(target - p09) >= R.SCHREIB_MIN:
@@ -2031,7 +2319,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             info["status"] += (" · ⚠️ Kein Raumfühler liefert: " + ", ".join(f"{a['name']} {a['grund']} (seit {a['seit']})" for a in rf_aus)
                                + " – Raum-Nachführung eingefroren, P09 bleibt beim Gelernten")
         elif rg.get("on") and rf_aus:
-            info["status"] += " · ⚠️ Raumfühler ausgefallen: " + ", ".join(a["name"] for a in rf_aus) + " – gerechnet wird mit den übrigen"
+            info["status"] += " · ⚠️ Raumfühler zählt nicht mit: " + ", ".join(f"{a['name']} {a['grund']}" for a in rf_aus) + " – gerechnet wird mit den übrigen"
         info["raumfuehler_aus"] = rf_aus
         if nacht_k and rg.get("on") and str(info.get("status", "")).startswith(("aktiv", "Absenkbremse", "Takt")):
             if "Nachtabsenkung" not in info["status"]:
@@ -2377,7 +2665,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             if stufe:
                 info["status"] = f"Kompressor-{stufe_name(uz, stufe)} – " + (f"noch offen: {', '.join(offen)}" if offen else "alle Werte passen")
             if uz["on"] and not aktiv and t_mittel is not None:
-                info["status"] += f" (Übergangszeit ab {uz['ab']:.1f} °C, jetzt {t_mittel:.1f} °C)"
+                info["status"] += f" (Übergangszeit ab {uz['ab']:.1f} °C, jetzt {t_mittel:.1f} °C)".replace(".", ",")
             info["stufe"], info["stufe_name"] = stufe, stufe_name(uz, stufe)
             info["nacht"] = nacht
             if info.get("nacht_wartet"):

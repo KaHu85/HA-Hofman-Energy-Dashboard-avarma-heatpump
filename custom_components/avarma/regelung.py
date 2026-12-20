@@ -228,9 +228,9 @@ def steigung(punkte: list[list[float]]) -> float:
     return round(clamp(-b, 0.3, 3.0), 2)
 
 
-def schritt(zielwert: float, ist: float) -> float:
-    """Höchstens +2 K bzw. −1 K je Schreibvorgang."""
-    return round(clamp(zielwert, ist - SCHRITT_RUNTER, ist + SCHRITT_HOCH), 1)
+def schritt(zielwert: float, ist: float, hoch: float = SCHRITT_HOCH, runter: float = SCHRITT_RUNTER) -> float:
+    """Höchstens +2 K bzw. −1 K je Schreibvorgang (einstellbar bei „Günstiger Strom“)."""
+    return round(clamp(zielwert, ist - runter, ist + hoch), 1)
 
 
 def absenkbremse(neu: float, ist: float, laeuft: bool | None, vorlauf: float | None, otc: float | None,

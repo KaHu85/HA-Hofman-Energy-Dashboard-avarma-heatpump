@@ -17,6 +17,7 @@ from homeassistant.util import slugify
 from .const import BETRIEB, CONF_OUTDOOR_SENSOR, CONF_ROOM_SENSORS, DOMAIN, MODES_SHORT
 from .coordinator import AvarmaCoordinator, period_key
 from .entity import AvarmaEntity
+from .guenstig import NAMEN as GS_NAMEN
 from .params import P, addr, id_name
 
 T, F, V, A, H = (SensorDeviceClass.TEMPERATURE, SensorDeviceClass.FREQUENCY, SensorDeviceClass.VOLTAGE,
@@ -157,6 +158,11 @@ class WarmwasserSensor(CalcSensor):
 class ZeitprogrammSensor(CalcSensor):
     """Zeitprogramm: Zustand „aktiv“/„aus“, Einträge, nächste Schaltung und Protokoll für die Karte (nicht im Verlauf)."""
     _unrecorded_attributes = frozenset({"eintraege", "log", "aktionen", "naechste_ts", "betriebsart", "ein", "warmwasser_moeglich", "ww", "warnungen", "wartet", "frost"})
+
+
+class GuenstigSensor(CalcSensor):
+    """Günstiger Strom: Zustand = Stufe, Einzelheiten für die Seite (nicht im Verlauf)."""
+    _unrecorded_attributes = frozenset({"tage", "verlauf", "hinweise", "ueberschuss_w", "ueberschuss_mittel_w"})
 
 
 class FuellVerlaufSensor(CalcSensor):
@@ -418,6 +424,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     ent = ZeitprogrammSensor(c, "zeitprogramm", "Zeitprogramm", lambda c: "aktiv" if c.zp.get("aktiv") else "aus",
                              None, None, None, "mdi:calendar-clock", attrs=lambda c: c.zp_info())
     ent.pin("sensor.wp_zeitprogramm")
+    gs = GuenstigSensor(c, "gs_status", "Günstiger Strom Stufe", lambda c: GS_NAMEN[c.gs["stufe"]], icon="mdi:cash-clock",
+                        attrs=lambda c: c.gs_status())
+    gs.pin("sensor.wp_gs_status")
+    ents.append(gs)
     ents.append(ent)
     ent = FuellVerlaufSensor(c, "kaeltemittel_verlauf", "Kältemittel-Füllmenge Momentaufnahmen",
                              lambda c: len(c.fuell_verlauf()["punkte"]), None, None, None, "mdi:chart-bell-curve",

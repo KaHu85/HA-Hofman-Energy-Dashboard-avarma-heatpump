@@ -28,6 +28,10 @@ from .const import (
     PAGES,
     CONF_BATTERY_SENSOR,
     CONF_GRID_SENSOR,
+    CONF_PREIS_SENSOR,
+    CONF_PROGNOSE_HEUTE,
+    CONF_PROGNOSE_MORGEN,
+    CONF_SOC_SENSOR,
     CONF_PV_SENSOR,
     CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_NOTIFY, CONF_PROTOCOL, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_TECH_CODE, CONF_TECH_SWITCH,
     DEFAULT_PORT, DEFAULT_SCAN, DEFAULT_SLAVE, DOMAIN,
@@ -36,6 +40,7 @@ from .const import (
     CONF_SPANNUNG_QUELLE, CONF_SPANNUNG_SENSOR, CONF_SPANNUNG_WERT, SPANNUNG_FEST, SPANNUNG_SENSOR, SPANNUNG_STANDARD,
     SPANNUNG_WP,
 )
+from .coordinator import zu_selten
 from .params import MODELLE, MODELL_STANDARD
 from .modbus import PROTO_RTU_OVER_TCP, PROTO_TCP, AvarmaModbus, ModbusError
 
@@ -123,7 +128,9 @@ LEISTUNG_N = selector.EntitySelector(selector.EntitySelectorConfig(domain="senso
 class AvarmaOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
+        platz = {"fuehler": ""}
         if user_input is not None:
+            selten = [(e, h) for e in user_input.get(CONF_ROOM_SENSORS) or [] if (h := zu_selten(self.hass, e))]
             uz = _uz_an(self.hass, self.config_entry)
             zaehler = user_input.pop(SEC_ZAEHLER, {}) or {}
             if uz and not (user_input.get(CONF_TECH_CODE) or "").strip():
@@ -133,6 +140,10 @@ class AvarmaOptionsFlow(OptionsFlow):
                 errors["base"] = "zaehler_noetig"
             elif zaehler.get(CONF_SPANNUNG_QUELLE) == SPANNUNG_SENSOR and not zaehler.get(CONF_SPANNUNG_SENSOR):
                 errors["base"] = "spannung_noetig"
+            elif selten:
+                errors["base"] = "fuehler_selten"
+                platz["fuehler"] = ", ".join(
+                    f"{st.name if (st := self.hass.states.get(e)) else e} ({h} h)" for e, h in selten)
             else:
                 return self.async_create_entry(data={**user_input, **zaehler, CONF_PAGES_KNOWN: list(PAGES)})
             user_input = {**user_input, **zaehler}
@@ -160,6 +171,14 @@ class AvarmaOptionsFlow(OptionsFlow):
             vol.Optional(CONF_BATTERY_SENSOR, description={"suggested_value": _liste(o.get(CONF_BATTERY_SENSOR))}): LEISTUNG_N,
             vol.Required(CONF_BATTERY_INVERT, default=o.get(CONF_BATTERY_INVERT, False)): bool,
             vol.Optional(CONF_PV_SENSOR, description={"suggested_value": _liste(o.get(CONF_PV_SENSOR))}): LEISTUNG_N,
+            vol.Optional(CONF_SOC_SENSOR, description={"suggested_value": o.get(CONF_SOC_SENSOR)}):
+                selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="battery")),
+            vol.Optional(CONF_PROGNOSE_HEUTE, description={"suggested_value": o.get(CONF_PROGNOSE_HEUTE)}):
+                selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="energy", multiple=True)),
+            vol.Optional(CONF_PROGNOSE_MORGEN, description={"suggested_value": o.get(CONF_PROGNOSE_MORGEN)}):
+                selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="energy", multiple=True)),
+            vol.Optional(CONF_PREIS_SENSOR, description={"suggested_value": o.get(CONF_PREIS_SENSOR)}):
+                selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
             vol.Optional(CONF_OUTDOOR_SENSOR, description={"suggested_value": o.get(CONF_OUTDOOR_SENSOR)}):
                 selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="temperature")),
             vol.Required(CONF_AUSSEN_ANZEIGE, default=o.get(CONF_AUSSEN_ANZEIGE, False)): bool,
@@ -172,7 +191,7 @@ class AvarmaOptionsFlow(OptionsFlow):
                 o.get(CONF_STROM_QUELLE) == QUELLE_EXT or o.get(CONF_WAERME_QUELLE) == QUELLE_EXT
         or o.get(CONF_SPANNUNG_QUELLE, SPANNUNG_WP) != SPANNUNG_WP or o.get(CONF_ABTAU) or errors)}),
         })
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors, description_placeholders=platz)
 
 
 SEC_ZAEHLER = "zaehler"  # aufklappbarer Abschnitt „Eigene Zähler“ (Werte werden flach in den Optionen gespeichert)

@@ -10,6 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, REG_ON
 from .entity import AvarmaEntity
+from .guenstig import SCHALTER
 from .params import addr
 
 
@@ -215,6 +216,29 @@ class HinweisSwitch(AvarmaEntity, SwitchEntity):
         await self._set(False)
 
 
+class GuenstigSwitch(AvarmaEntity, SwitchEntity):
+    """Schalter der Funktion „Günstiger Strom“ (nur in Home Assistant gespeichert)."""
+
+    def __init__(self, c, field: str, name: str, icon: str) -> None:
+        super().__init__(c, f"gs_{field}", name)
+        self.field, self._attr_icon = field, icon
+        self.pin(f"switch.wp_gs_{field}")
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.coordinator.gs[self.field])
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.coordinator.async_gs_set(self.field, True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.coordinator.async_gs_set(self.field, False)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     c = hass.data[DOMAIN][entry.entry_id]
     add([
@@ -229,4 +253,5 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         UebergangSwitch(c, "uebergangszeit", "Übergangszeit"),
         HinweisSwitch(c, "uz_hinweis", "Übergangszeit Hinweis bestätigt"),
         StufenSwitch(c, "uz_kompressor_stufen", "Kompressor-Stufen"),
+        *[GuenstigSwitch(c, k, name, icon) for k, (name, icon, _d) in SCHALTER.items()],
     ])

@@ -23,8 +23,13 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 
 > 🤖 **Komplett mit [Claude](https://claude.ai) (Anthropic) erstellt.** Registeranalyse, Home-Assistant-Integration, Dashboard, Display-Nachbau, Parameterliste und diese Anleitung sind im Dialog mit Claude entstanden. Getestet und abgeglichen an der echten Anlage.
 
-### Neu in 1.3.10
+### Neu in 1.4.0
 
+- **Neue Seite „Günstiger Strom“ (Testphase, ab Werk aus):** heizt mehr, wenn der Strom wenig kostet, und sparsam, wenn nicht. Vier Stufen: PV-Überschuss, Akku (Ladestand und PV-Prognose), günstiger Netzstrom (feste Zeiten oder Preissensor), sonst darf der Raum bis zu einer festen Untergrenze abkühlen. Auf Wunsch wird auch das Warmwasser-Soll angehoben und der Nachtmodus so lange ausgesetzt. Alles einzeln einstellbar, die Seite ist in den Optionen abwählbar. Bisher nur an einer nachgebauten WP getestet, Rückmeldungen sind willkommen. Details: [Günstiger Strom](#günstiger-strom).
+- **Raumfühler live:** Die Seite Regelung zeigt je Fühler Temperatur, letzte Meldung und ob er mitzählt.
+- **Raumfühler ändern ohne Neubeginn:** Kommt ein Fühler dazu oder fällt einer weg, bleibt das Gelernte der Raum-Nachführung erhalten, solange ein bisheriger dabei bleibt.
+- **Zu seltene Raumfühler:** Fühler, die sich seltener als alle 4 h melden (z. B. Shelly H&T der 1. Generation mit 12 h), lassen sich nicht mehr wählen und zählen nicht mit. Andere schlafende Fühler gelten erst nach mehreren ausgelassenen Meldungen als ausgefallen.
+- **Übergangszeit:** Tabelle passt jetzt auch aufs Handy.
 - **Kältemittel-Alarm entfernt.** Laut Registertabelle von Hofman sind die Register 4617/4618 ab WP-Software 15.25 keine Kältemittelwerte mehr, sondern Laufzeitzähler des Kompressors. Daher kamen die falschen Alarme, auch 1.3.9 konnte noch einen auslösen. Die Erkennung ist ab Werk bei allen Modellen aus (P145 = 0), deshalb entfallen Alarm, Push-Nachricht, Kacheln und die vier Kältemittel-Entitäten bei allen Softwareständen. Wer sie in eigenen Automationen nutzt, bitte dort entfernen. Meldet die WP selbst E51, steht das weiter in der Fehlerliste.
 - **Diagnose-Download:** Einstellungen → Geräte & Dienste → Avarma → drei Punkte → „Diagnose herunterladen“. Enthalten sind alle Register, alle Parameter mit Werkswert, Kältekreis, Füllmengen-Einschätzung, Regelung, Tageswerte, Fehlerspeicher und 48 h Verlauf je Minute. IP-Adresse, Techniker-Code, Push-Ziel und Sensornamen sind nicht enthalten. Home Assistant selbst schreibt allgemeine Angaben dazu (HA-Version, Zeitzone, Liste der installierten HACS-Integrationen).
 - **Schreibsperre bei WP-Software über 15.18:** P05 und P137–P144 (Register 8327–8334) haben ab 15.25 eine andere Bedeutung oder Einheit. Die Integration schreibt sie dort nicht mehr, bitte am Display ändern. Angezeigte Namen und Werte dieser Parameter stimmen bei 15.25 noch nicht.
@@ -855,6 +860,25 @@ Werkseitig unterscheiden sich die Modelle nur in wenigen Parametern (Hofman-Werk
 | P92–P94 Soll-Überhitzung (K) | siehe oben | | | | | | | | | |
 
 Die Stromgrenzen P42–P44 liegen bei den 3T-Modellen bei etwa einem Drittel der 1-phasigen. Das passt dazu, dass Register 4379 dort den Strom **einer** Phase liefert.
+
+### Günstiger Strom
+
+> **Testphase:** neu in 1.4.0 und bisher nur an einer nachgebauten WP getestet. Bitte die ersten Tage Raumtemperatur und Kompressorstarts beobachten.
+
+Seite **Günstiger Strom**, ab Werk ausgeschaltet. Wer sie nicht braucht, wählt sie in den Optionen unter „Seiten im Dashboard“ ab. Es gilt die erste Stufe, die zutrifft; jede hat eigene Schalter und Werte:
+
+1. **PV-Überschuss** (braucht den Netzsensor): Gerechnet wird, als liefe die WP nicht – sie schaltet sich also nicht durch ihren eigenen Verbrauch ab. Standard +1 K.
+2. **Akku** (braucht den Ladestand): ab z. B. 70 % und nur, wenn laut PV-Prognose bald genug Sonne kommt. Standard +0,5 K. Bezieht das Haus trotzdem im Mittel mehr als 500 W aus dem Netz, pausiert die Stufe 2 h.
+3. **Günstiger Netzstrom:** zwei feste Zeitfenster oder ein Preissensor. Standard +1 K; kommt laut Prognose bald Sonne, wird nicht überheizt (einstellbar).
+4. **Nichts davon:** Der Raum darf abkühlen (Standard 0,5 K), aber nie unter die feste Untergrenze (Standard 20 °C). Dann wird normal geheizt, egal was der Strom kostet. Abschaltbar.
+
+Treffen mehrere Quellen zu, gilt der größte Wert für „Raum wärmer“. Fehlen Messwerte, wird normal geheizt.
+
+- **Optionen:** Ladestand, PV-Prognose für „heute noch“ und „morgen“ (z. B. Victron-Portal, Forecast.Solar, Solcast) und Strompreis. „Sonniger Tag ab“ legt fest, ab wie viel kWh mit Überschuss zu rechnen ist – Faustregel: Tagesverbrauch plus das, was in den Akku passt.
+- **Heizung:** läuft über die eigene Regelung (P09), die dafür eingeschaltet sein muss. Anheben und Absenken geschieht in einstellbaren Schritten je 30 min. Beim Absenken wartet die Regelung bis zu 60 min, bis der Vorlauf unter dem neuen Soll liegt, damit der Kompressor möglichst durchläuft.
+- **Nachtmodus aussetzen:** Der Nachtmodus (P17) drosselt die WP sonst genau in der billigen Nachtzeit. Er wird nur in den Stufen 1 bis 3 ausgeschaltet. Die WP ist dann lauter.
+- **Warmwasser:** Soll P04 anheben (höchstens bis P35) und danach zurückstellen, aus dem Akku nur auf Wunsch. Hat SG-Ready ein eigenes Warmwasser-Soll, bleibt P04 unberührt.
+- Änderungen von Hand bleiben. Fällt Home Assistant in der günstigen Zeit aus, bleiben Nachtmodus aus und Warmwasser-Soll oben, bis es wieder läuft. Vor dem Entfernen der Integration die Funktion ausschalten.
 
 ### Kein Kältemittel-Alarm (R290)
 Die Integration überwacht **kein** Kältemittel-Leck. Die Erkennung ist laut Werksliste bei allen Modellen aus (P145 = 0), und die Register 4617/4618 sind ab WP-Software 15.25 nur noch Laufzeitzähler des Kompressors. Die frühere Auswertung hat deshalb falschen Alarm ausgelöst und ist entfernt.

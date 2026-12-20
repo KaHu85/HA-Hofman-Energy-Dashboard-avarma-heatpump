@@ -382,6 +382,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     @callback
     def _zeitprogramm(now) -> None:
         hass.async_create_task(coord.async_zp_minute(now))
+        hass.async_create_task(coord.async_gs_tick())
 
     entry.async_on_unload(async_track_time_change(hass, _zeitprogramm, second=5))  # jede Minute
     hass.async_create_task(coord.async_zp_nachholen("nach Neustart"))

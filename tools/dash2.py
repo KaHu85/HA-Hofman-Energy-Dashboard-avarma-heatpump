@@ -205,6 +205,11 @@ SAV = "sensor.wp_heizkosten_wp_jahr"
 MON = "['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember']"
 J_FMT = ("{% macro n(v, d=0) %}{{ '–' if v is none or v is undefined else ('%.*f' | format(d, v)) | replace('.', ',') }}{% endmacro %}"
          "{% set M = " + MON + " %}")
+# Tabelle über die volle Kartenbreite (Markdown-Tabellen werden nur so breit wie ihr Inhalt); keine Leerzeilen im HTML
+def zeile(zellen, fett=False):
+    f = (lambda x: f"<b>{x}</b>") if fett else str
+    return "<tr>" + "".join(f"<td{' align=\"right\"' if k else ''}>{f(x)}</td>" for k, x in enumerate(zellen)) + "</tr>"
+def breit(kopf, zeilen): return "\n\n<table width=\"100%\">" + zeile(kopf, True) + zeilen + "</table>\n\n"
 FUEL = [("oel", "Heizöl"), ("gas", "Gas"), ("pellets", "Pellets"), ("holz", "Stückholz")]
 SRC_SER = [{"key": "pv", "name": "PV", "color": "#fbc02d"}, {"key": "akku", "name": "Akku", "color": "#26a69a"},
            {"key": "netz", "name": "Netz", "color": "#ef5350"}]
@@ -665,6 +670,7 @@ rg_info = {"type": "markdown", "title": "Was die Regelung gerade macht", "visibi
     "| Prognose (jetzt {{ n(a.prognose_jetzt, 1) }} °C, nächste {{ n((a.fein or {}).vorschau, 0) }} h Ø {{ n(a.prognose_mittel, 1) }} °C) | {{ '%+.1f' | format(a.prognose or 0) | replace('.', ',') }} K |\n"
     "| Vorladen vor Frost (Prognose-Minimum {{ n(a.prognose_min, 1) }} °C) | {{ '%+.1f' | format(a.vorladen or 0) | replace('.', ',') }} K |\n"
     "{% if a.tag_on %}| Wärmste Stunden (Prognose jetzt {{ n(a.tag_jetzt, 1) }} °C, Mittel 24 h {{ n(a.tag_mittel, 1) }} °C) | {{ '%+.1f' | format(a.tag or 0) | replace('.', ',') }} K |\n{% endif %}"
+    "{% if a.strom_on %}| Günstiger Strom (jetzt {{ a.strom_stufe }}) | {{ '%+.1f' | format(a.strom or 0) | replace('.', ',') }} K |\n{% endif %}"
     "| **Ziel P09** (jetzt in der WP: {{ n(a.p09, 1) }} K) | **{{ n(a.ziel, 1) }} K** |\n"
     "\n**Heizkurve P08:** {{ n(a.p08, 1) }} °C · Lernen {{ 'an' if a.kurve_lernen else 'aus' }} · {{ a.kurve_punkte or 0 }} Stunden gesammelt"
     "{% if a.kurve %} · letzte Auswertung {{ a.kurve.zeit }}: {{ a.kurve.text }}{% endif %}\n"
@@ -724,13 +730,24 @@ rg_kein_wetter = {"type": "markdown", "title": "Wetterprognose einrichten", "ava
 RF = E("raumfuehler_aus")
 rg_rf = {"type": "markdown", "grid_options": FULL, "visibility": [{"condition": "state", "entity": RF, "state": "on"}], "content":
     "{% set aus = state_attr('" + RF + "', 'ausgefallen') or [] %}{% set ok = state_attr('" + RF + "', 'liefern') or [] %}"
-    "<ha-alert alert-type=\"error\" title=\"Raumfühler ausgefallen\">"
-    "{% for a in aus %}<b>{{ a.name }}</b> {{ a.grund }} – seit {{ a.seit }}<br>{% endfor %}"
+    "<ha-alert alert-type=\"error\" title=\"Raumfühler zählt nicht mit\">"
+    "{% for a in aus %}<b>{{ a.name }}</b> {{ a.grund }} ({{ 'letzte Meldung' if a.ungeeignet | default(false) else 'seit' }} {{ a.seit }})<br>{% endfor %}"
     "{% if ok | length == 0 %}Kein Raumfühler liefert mehr: Die Raum-Nachführung ist eingefroren, P09 bleibt beim Gelernten. "
     "Sonne, Prognose und Vorladen arbeiten weiter.{% else %}Gerechnet wird mit den übrigen Raumfühlern.{% endif %}"
-    " Batterie, Funkverbindung oder die Integration des Fühlers prüfen.</ha-alert>"}
+    "{% if aus | rejectattr('ungeeignet', 'defined') | list %} Batterie, Funkverbindung oder die Integration des Fühlers prüfen.{% endif %}</ha-alert>"}
+# Live-Werte der gewählten Raumfühler; now() lässt die Karte jede Minute neu rechnen
+RM = "sensor.wp_raumtemperatur_mittel"
+rg_rfwerte = {"type": "markdown", "title": "Raumfühler live", "grid_options": FULL, "content":
+    "{% set n = now() %}{% set l = state_attr('" + RM + "', 'fuehler') or [] %}{% set ok = state_attr('" + RF + "', 'liefern') or [] %}"
+    "{% if l %}| Fühler | Temperatur | Letzte Meldung | Status |\n|:--|--:|:--|:--|\n"
+    "{% for e in l %}{% set s = states[e] %}| {{ state_attr(e, 'friendly_name') or e }} | "
+    "{% if is_number(states(e)) %}**{{ states(e) | float | round(1) | string | replace('.', ',') }} °C**{% else %}–{% endif %} | "
+    "{% if s %}{% set t = as_local(s.last_reported) %}{{ t.strftime('%H:%M' if t.date() == n.date() else '%d.%m. %H:%M') }}{% else %}–{% endif %} | "
+    "{{ '🟢 zählt mit' if e in ok else '🔴 zählt nicht mit' }} |\n{% endfor %}"
+    "{% set m = states('" + RM + "') %}\n**Mittelwert: {{ (m | float | round(1) | string | replace('.', ',') ~ ' °C') if is_number(m) else '–' }}**"
+    "{% else %}Keine Raumfühler gewählt (Einstellungen → Geräte & Dienste → Avarma → Konfigurieren).{% endif %}"}
 v_regel = {"title": "Regelung", "path": "regelung", "icon": "mdi:tune-variant", "type": "sections", "max_columns": 3, "sections": [
-    {"type": "grid", "column_span": 2, "cards": [rg_rf, rg_info, rg_hist, rg_kein_wetter, rg_wetter, rg_kurve, rg_tag]},
+    {"type": "grid", "column_span": 2, "cards": [rg_rf, rg_rfwerte, rg_info, rg_hist, rg_kein_wetter, rg_wetter, rg_kurve, rg_tag]},
     {"type": "grid", "cards": [rg_hint, rg_ctrl, rg_fein]}]}
 
 # ---------- Übergangszeit (optional, Technikerzugang): P60/P45/P114 bei milder Außentemperatur ----------
@@ -792,10 +809,8 @@ uz_info = {"type": "markdown", "title": "Was die Übergangszeit gerade macht", "
     "**Außentemperatur** (Mittel 30 min, {{ a.aussen_quelle or '–' }}): **{{ n(a.aussen_mittel, 1) }} °C** "
     "<small>(jetzt: eigener Fühler {{ n(a.aussen_eigen, 1) }} °C, WP-Fühler {{ n(a.aussen_wp, 1) }} °C)</small> · "
     "Übergangszeit ab **{{ n(a.ab, 1) }} °C**, zurück zu den Normalwerten unter **{{ n(a.zurueck_unter, 1) }} °C**\n\n"
-    "| Parameter | jetzt in der WP | Übergangszeit | Normalwert |\n|:--|--:|--:|--:|\n"
-    "| P60 Lüfter max. | {{ n(i.p60) }} U/min | {{ n(u.p60) }} U/min | {{ n(o.p60) }} U/min |\n"
-    "| P45 Kompressor max. | {{ n(i.p45) }} Hz | {{ n(u.p45) }} Hz | {{ n(o.p45) }} Hz |\n"
-    "| P114 Frequenzreduktion | {{ n(i.p114) }} % | {{ n(u.p114) }} % | {{ n(o.p114) }} % |\n"
+    + breit(["Parameter", "Jetzt", "Übergang", "Normal"], "".join(zeile([f"{name}"] + ["{{ n(%s.%s) }}" % (q, p) for q in ("i", "u", "o")]) for p, name in (
+        ("p60", "P60 Lüfter maximal (U/min)"), ("p45", "P45 Kompressor maximal (Hz)"), ("p114", "P114 Frequenzreduktion (%)")))) +
     "{% if a.stufen_on %}\n**Kompressor-Stufen** (P45 unter der Übergangszeit): jetzt **{{ a.stufe_name }}** · "
     "{% for x in a.stufen or [] %}Stufe {{ x.nr }} ab {{ n(x.ab, 1) }} °C → {{ n(x.hz) }} Hz{{ ' · ' if not loop.last }}{% endfor %} · darunter {{ n(a.kalt_hz) }} Hz\n{% endif %}"
     "\n<details><summary>So arbeitet die Übergangszeit</summary><small>Ab der eingestellten Außentemperatur (Mittel 30 min) werden die Werte der Übergangszeit geschrieben, unter "
@@ -867,7 +882,84 @@ v_ww = {"title": "Warmwasser", "path": "warmwasser", "icon": "mdi:water-boiler",
     {"type": "grid", "cards": [full(freigabe),
         full({"type": "custom:avarma-param-card", "title": "Warmwasser-Einstellungen", "werk_title": "Werk (9 kW)", "entities": _ww_ents}),
         full({"type": "markdown", "content": "\n".join(f"**P{p[0]:02d} {p[7]}** – {p[8]}" for p in _ww_rows if p[8])})]}]}
-cfg = {"views": [v_status, v_takte, v_regel, v_uz, v_pv, v_spar, v_zeit, v_ww, v_kk, v_param, v_user, v_tech, v_diag, v_fehler]}
+
+# ---------- Günstiger Strom (optional): feste Zeiten, Preissensor oder PV-Überschuss ----------
+GS = "sensor.wp_gs_status"
+def gs_s(k, name): return {"entity": f"switch.wp_gs_{k}", "name": name}
+def gs_n(k, name): return {"entity": f"number.wp_gs_{k}", "name": name}
+def gs_t(k, name): return {"entity": f"time.wp_gs_{k}", "name": name}
+def gs_karte(titel, ents, wenn=None):
+    c = {"type": "entities", "title": titel, "show_header_toggle": False, "state_color": True, "grid_options": FULL, "entities": ents}
+    if wenn: c["visibility"] = [{"condition": "state", "entity": f"switch.wp_gs_{wenn}", "state": "on"}]
+    return c
+gs_info = {"type": "markdown", "title": "Was „Günstiger Strom“ gerade macht", "grid_options": FULL, "content":
+    J_FMT + "{% set a = states." + GS + ".attributes if states." + GS + " else {} %}{% set st = states('" + GS + "') %}"
+    "## {{ {'PV-Überschuss': '☀️ Ich heize mit deinem PV-Überschuss', 'Akku': '🔋 Ich heize mit deinem Akku-Strom', "
+    "'günstiger Netzstrom': '🟢 Ich heize mit günstigem Netzstrom', 'sparen': '🔴 Kein günstiger Strom, ich heize sparsam', 'normal': '⚪ Ich heize ganz normal'}.get(st, '⏸️ ausgeschaltet') }}\n"
+    "{% if st != 'aus' %}{{ a.grund }}{% if a.seit %} · seit {{ a.seit }}{% endif %}\n{% endif %}\n"
+    "{% for h in a.hinweise or [] %}<ha-alert alert-type=\"warning\">{{ h }}</ha-alert>\n{% endfor %}\n"
+    "| | jetzt |\n|:--|--:|\n"
+    "| Raum (Mittel 1 h) / Soll | {{ n(a.raum, 1) }} / {{ n(a.raum_soll, 1) }} °C |\n"
+    "| Raum darf gehen bis | {{ n((a.raum_soll or 0) + a.plus, 1) if a.plus | default(0) else n(a.untergrenze, 1) if st == 'sparen' else n(a.raum_soll, 1) }} °C |\n"
+    "| Verschiebung der Heizkurve | {{ '%+.1f' | format(a.verschiebung | default(0, true)) | replace('.', ',') }} K |\n"
+    "| P09 in der WP / Ziel der Regelung | {{ n(a.p09, 1) }} / {{ n(a.ziel_p09, 1) }} K |\n"
+    "| Nachtmodus | {{ 'ausgesetzt, kommt danach wieder' if a.nacht_ausgesetzt | default(false) else 'nicht verändert' }} |\n"
+    "| Warmwasser-Soll | {{ n(a.ww_soll, 0) }} °C{% if a.ww_basis is not none and a.ww_basis is defined %} (danach wieder {{ n(a.ww_basis, 0) }} °C){% endif %} |\n"
+    "{% if a.ueberschuss_w is not none and a.ueberschuss_w is defined %}| PV-Überschuss (ohne WP gerechnet) | {{ n(a.ueberschuss_w, 0) }} W |\n{% endif %}"
+    "{% if a.soc is not none and a.soc is defined %}| Akku | {{ n(a.soc, 0) }} % |\n{% endif %}"
+    "{% if a.prognose_morgen is not none and a.prognose_morgen is defined %}| PV-Prognose heute noch / morgen | {{ n(a.prognose_rest, 1) }} / {{ n(a.prognose_morgen, 1) }} kWh |\n{% endif %}"
+    "{% if a.preis is not none and a.preis is defined %}| Strompreis | {{ n(a.preis, 3) }} |\n{% endif %}"
+    "{% if a.sg_an | default(false) %}| SG-Ready | eingeschaltet (P201), hat Vorrang |\n{% endif %}"}
+gs_erkl = {"type": "markdown", "title": "So funktioniert es", "grid_options": FULL, "content":
+    "<ha-alert alert-type=\"info\">Neue Funktion in der Testphase. Bitte die ersten Tage Raumtemperatur und Kompressorstarts im Blick behalten.</ha-alert>\n\n"
+    "**Die vier Stufen**, es gilt die erste, die zutrifft:\n"
+    "1. ☀️ **PV-Überschuss:** Es bleibt Sonnenstrom übrig (gerechnet, als liefe die WP nicht).\n"
+    "2. 🔋 **Akku:** Der Ladestand ist hoch genug und laut Prognose kommt bald genug Sonne, um ihn wieder zu füllen. Bezieht das Haus trotzdem Netzstrom, "
+    "pausiert die Stufe 2 h.\n"
+    "3. 🟢 **Günstiger Netzstrom:** feste Zeiten oder Preissensor. Kommt bald Sonne, wird weniger oder gar nicht überheizt, damit Platz für den eigenen Strom bleibt.\n"
+    "4. 🔴 **Nichts davon:** Der Raum darf etwas abkühlen, aber nie unter die Untergrenze. Ist sie erreicht, wird normal geheizt, egal was der Strom kostet.\n\n"
+    "Treffen mehrere Quellen gleichzeitig zu, gilt der größte Wert für „Raum wärmer“. Ohne nötige Messwerte wird normal geheizt.\n\n"
+    "**Heizung:** Die Heizkurve wird um „Raum wärmer“ bzw. „Raum kühler“ × „Vorlauf je K Raum“ verschoben. "
+    "Geschrieben wird höchstens alle 30 min und nur in kleinen Schritten. Beim Absenken wartet die Regelung bis zu 60 min, bis der Vorlauf "
+    "unter dem neuen Soll liegt, damit der Kompressor möglichst weiterläuft. Innerhalb der erlaubten Schwankung lernt die Raum-Nachführung nicht dagegen.\n\n"
+    "**Sonniger Tag ab:** So viel kWh muss die Prognose melden, damit Akku und Überschuss zu erwarten sind. Faustregel: Tagesverbrauch des Hauses plus das, was in den Akku passt. "
+    "Vormittags zählt der Rest von heute, später der nächste Tag.\n\n"
+    "**Nachtmodus aussetzen:** Der Nachtmodus der WP (P17) drosselt den Kompressor. Mit dem Schalter wird er in den Stufen 1 bis 3 ausgeschaltet "
+    "und danach wieder eingeschaltet. Die WP ist in dieser Zeit lauter.\n\n"
+    "**Warmwasser:** Das Soll (P04) wird angehoben und danach auf den alten Wert zurückgestellt, höchstens bis P35 (darüber würde nur der Heizstab heizen). "
+    "Änderst du es inzwischen von Hand, bleibt dein Wert.\n\n"
+    "<small>Fällt Home Assistant in der günstigen Zeit aus, bleiben Nachtmodus aus und Warmwasser-Soll oben, bis es wieder läuft. "
+    "Vor dem Entfernen der Integration die Funktion ausschalten, dann wird alles zurückgestellt.</small>"}
+gs_tage = {"type": "markdown", "title": "Stromverbrauch der WP je Stufe", "grid_options": FULL, "content":
+    J_FMT + "{% set t = state_attr('" + GS + "', 'tage') or [] %}{% if t %}"
+    + breit(["Tag", "PV", "Akku", "Netz", "Normal", "Sparen", "Günstig"], "{% for d in t %}" + zeile(
+        ["{{ d.tag }}"] + ["{{ n(d.%s, 1) }}" % k for k in ("pv", "akku", "netz", "normal", "teuer")] + ["{{ n(d.anteil, 0) }} %"]) + "{% endfor %}") +
+    "<small>Strom der WP in kWh, während die Stufe galt. „Netz“ = günstiger Netzstrom, „Günstig“ = Anteil von PV, Akku und günstigem Netzstrom. "
+    "Woher der Strom wirklich kam, steht auf der Seite „PV“.</small>"
+    "{% else %}Wird gezählt, sobald die Funktion eingeschaltet ist.{% endif %}"}
+gs_verl = {"type": "custom:avarma-list-card", "title": "Verlauf", "entity": GS, "attribute": "verlauf", "rows": 8,
+           "empty": "Noch keine Änderungen.", "grid_options": FULL}
+v_gs = {"title": "Günstiger Strom", "path": "guenstig", "icon": "mdi:cash-clock", "type": "sections", "max_columns": 3, "sections": [
+    {"type": "grid", "column_span": 2, "cards": [gs_info, gs_tage, gs_verl, gs_erkl]},
+    {"type": "grid", "cards": [
+        gs_karte("Günstiger Strom", [gs_s("on", "Günstiger Strom nutzen"),
+            {"type": "section", "label": "Was soll passieren?"},
+            gs_s("heizen", "Heizung verschieben"), gs_s("ww", "Warmwasser-Soll anheben"), gs_s("nacht_aus", "Nachtmodus aussetzen")]),
+        gs_karte("1 · ☀️ PV-Überschuss", [gs_s("pv", "PV-Überschuss nutzen"), gs_n("raum_pv", "Raum wärmer um"), gs_n("pv_w", "Ab Überschuss"),
+            gs_n("pv_min", "Mittelwert über"), gs_s("akku", "Akku-Ladung zählt als Überschuss")]),
+        gs_karte("2 · 🔋 Akku", [gs_s("akku_an", "Akku-Strom nutzen"), gs_n("raum_akku", "Raum wärmer um"), gs_n("akku_soc", "Ab Ladestand"),
+            gs_s("akku_ww", "Auch Warmwasser anheben")]),
+        gs_karte("3 · 🟢 Günstiger Netzstrom", [gs_s("zeit", "Feste Zeiten (z. B. Nachttarif)"), gs_s("preis", "Preissensor (Tibber, aWATTar …)"),
+            gs_n("raum_plus", "Raum wärmer um"), gs_n("raum_sonne", "… wenn bald Sonne kommt")]),
+        gs_karte("Feste Zeiten", [gs_t("von1", "Günstig von"), gs_t("bis1", "bis"), gs_t("von2", "Zweites Fenster von"), gs_t("bis2", "bis (gleich = aus)")], "zeit"),
+        gs_karte("Preissensor", [gs_n("preis_guenstig", "Günstig bis"), gs_n("preis_teuer", "Teuer ab"),
+            {"type": "section", "label": "Gleiche Einheit wie der Sensor (€ oder ct). Sensor wählen: Avarma → Konfigurieren"}], "preis"),
+        gs_karte("4 · 🔴 Nichts davon: sparsam heizen", [gs_s("sparen", "Raum abkühlen lassen"), gs_n("raum_minus", "Höchstens kühler um"), gs_n("raum_min", "Aber nie kühler als")]),
+        gs_karte("PV-Prognose", [gs_s("prognose", "Prognose beachten"), gs_n("sonne_kwh", "Sonniger Tag ab")]),
+        gs_karte("Heizung", [gs_n("kurve_k", "Vorlauf je K Raum"), gs_n("rampe_hoch", "Anheben höchstens je 30 min"), gs_n("rampe_runter", "Absenken höchstens je 30 min")], "heizen"),
+        gs_karte("Warmwasser", [gs_n("ww_soll", "Warmwasser-Soll bei günstigem Strom")], "ww"),
+        gs_karte("Umschalten", [gs_n("dauer", "Mindestdauer je Stufe (PV, Akku, Preis)")])]}]}
+cfg = {"views": [v_status, v_takte, v_regel, v_uz, v_gs, v_pv, v_spar, v_zeit, v_ww, v_kk, v_param, v_user, v_tech, v_diag, v_fehler]}
 if C:
     ts = time.strftime("%Y%m%d_%H%M%S")
     if os.path.exists(C + "lovelace.waermepumpe"): shutil.copy(C + "lovelace.waermepumpe", C + "lovelace.waermepumpe.bak_" + ts)
