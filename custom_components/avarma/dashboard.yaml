@@ -1887,6 +1887,37 @@ views:
         **Kompressor-Stufen** (P45 unter der Übergangszeit): jetzt **{{ a.stufe_name }}** · {% for x in a.stufen or [] %}Stufe {{ x.nr }} ab {{ n(x.ab, 1) }} °C → {{ n(x.hz) }} Hz{{ ' · ' if not loop.last }}{% endfor %} · darunter {{ n(a.kalt_hz) }} Hz
         {% endif %}
         <details><summary>So arbeitet die Übergangszeit</summary><small>Ab der eingestellten Außentemperatur (Mittel 30 min) werden die Werte der Übergangszeit geschrieben, unter „ab − Hysterese“ wieder die Normalwerte. Umgeschaltet wird höchstens einmal pro Stunde (kein Hin und Her). Jeder Wert wird nach dem Schreiben zurückgelesen; nimmt die WP ihn nicht an, steht das im Verlauf und es wird erst nach 1 h erneut versucht. Normalwerte: solange die Übergangszeit nicht gilt, wird übernommen, was in der WP steht (z. B. am Display geändert). Während der Übergangszeit setzt die Regelung ihre Werte – Änderungen bitte hier machen.<br><br><b>Kompressor-Stufen:</b> Unterhalb der Übergangszeit stellen sie P45 (Höchstfrequenz) nach Außentemperatur: Es gilt die wärmste Stufe, deren Grenze erreicht ist, unter der kältesten der Wert „Darunter“ (höchstens der Werkswert P45 des gewählten Modells, bei 9 kW 85 Hz – volle Leistung bei Frost). Der Normalwert gilt nur, wenn die Stufen aus sind. In eine kältere Stufe (mehr Leistung) geht es sofort, sobald es 1 K unter der Grenze ist; in eine wärmere höchstens einmal pro Stunde. Zweck: mild kleinere Frequenzspitzen nach dem Abtauen, besserer COP, leiser; bei Frost die volle Leistung. Wird es im Raum zu kalt, die Hz der Stufe erhöhen oder die Grenze senken.</small></details>
+    - type: history-graph
+      title: Außentemperatur (7 Tage)
+      hours_to_show: 168
+      grid_options:
+        columns: full
+        rows: 4
+      entities:
+      - entity: sensor.wp_aussentemperatur
+        name: WP-Fühler
+      - entity: sensor.wp_aussentemperatur_regelung
+        name: Regelung
+    - type: history-graph
+      title: 'Kompressor: P45 max. und Frequenz'
+      hours_to_show: 168
+      grid_options:
+        columns: full
+        rows: 4
+      entities:
+      - entity: sensor.wp_p45_kompressor_max_frequenz
+        name: P45 max.
+      - entity: sensor.wp_kompressor_frequenz
+        name: Frequenz
+    - type: history-graph
+      title: Kompressor-Starts heute (7 Tage)
+      hours_to_show: 168
+      grid_options:
+        columns: full
+        rows: 4
+      entities:
+      - entity: sensor.wp_kompressor_starts_heute
+        name: Starts
   - type: grid
     cards:
     - type: entities
@@ -1943,28 +1974,6 @@ views:
   - type: grid
     cards:
     - type: history-graph
-      title: Außentemperatur (7 Tage)
-      hours_to_show: 168
-      grid_options:
-        columns: full
-      entities:
-      - entity: sensor.wp_aussentemperatur
-        name: WP-Fühler
-      - entity: sensor.wp_aussentemperatur_regelung
-        name: Regelung
-  - type: grid
-    cards:
-    - type: history-graph
-      title: Kompressor-Starts heute (7 Tage)
-      hours_to_show: 168
-      grid_options:
-        columns: full
-      entities:
-      - entity: sensor.wp_kompressor_starts_heute
-        name: Starts
-  - type: grid
-    cards:
-    - type: history-graph
       title: Vorlauf und Heizkurven-Soll
       hours_to_show: 168
       grid_options:
@@ -1982,22 +1991,10 @@ views:
       grid_options:
         columns: full
       entities:
-      - entity: sensor.wp_p60_lufter_max_drehzahl
+      - entity: sensor.wp_lufter_hochstdrehzahl
         name: P60 max.
       - entity: sensor.wp_lufter_drehzahl
         name: Drehzahl
-  - type: grid
-    cards:
-    - type: history-graph
-      title: 'Kompressor: P45 max. und Frequenz'
-      hours_to_show: 168
-      grid_options:
-        columns: full
-      entities:
-      - entity: sensor.wp_p45_kompressor_max_frequenz
-        name: P45 max.
-      - entity: sensor.wp_kompressor_frequenz
-        name: Frequenz
   - type: grid
     cards:
     - type: history-graph

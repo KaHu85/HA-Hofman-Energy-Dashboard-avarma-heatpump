@@ -833,7 +833,7 @@ uz_graphen = [  # je zwei nebeneinander (gleiche Höhe), auf dem Handy untereina
     (uz_graph("Außentemperatur (7 Tage)", [{"entity": "sensor.wp_aussentemperatur", "name": "WP-Fühler"},
                                            {"entity": "sensor.wp_aussentemperatur_regelung", "name": "Regelung"}]),
      uz_graph("Kompressor-Starts heute (7 Tage)", [{"entity": "sensor.wp_kompressor_starts_heute", "name": "Starts"}])),
-    (uz_graph("Lüfter: P60 max. und Drehzahl", [{"entity": "sensor.wp_p60_lufter_max_drehzahl", "name": "P60 max."},
+    (uz_graph("Lüfter: P60 max. und Drehzahl", [{"entity": "sensor.wp_lufter_hochstdrehzahl", "name": "P60 max."},
                                                 {"entity": "sensor.wp_lufter_drehzahl", "name": "Drehzahl"}]),
      uz_graph("Kompressor: P45 max. und Frequenz", [{"entity": "sensor.wp_p45_kompressor_max_frequenz", "name": "P45 max."},
                                                     {"entity": "sensor.wp_kompressor_frequenz", "name": "Frequenz"}])),
@@ -841,6 +841,8 @@ uz_graphen = [  # je zwei nebeneinander (gleiche Höhe), auf dem Handy untereina
      uz_graph("Vorlauf und Heizkurven-Soll", [{"entity": "sensor.wp_vorlauf_tout", "name": "Vorlauf"},
                                               {"entity": "sensor.wp_heizkurven_soll_otc", "name": "Soll (Heizkurve)"}])),
 ]
+# Drei Graphen füllen die Mitte neben den langen Einstellungen rechts (feste Höhe: 4 Rasterzeilen), drei stehen darunter
+uz_mitte = [{**g, "grid_options": {"columns": "full", "rows": 4}} for g in (uz_graphen[0][0], uz_graphen[1][1], uz_graphen[0][1])]
 # Drei Spalten: Schalter | wann | Werte; Verlauf (so hoch wie die Reihe) | was gerade passiert | Normalwerte;
 # Graphen je drei nebeneinander; Logbuch unten über die ganze Breite. Auf dem Handy alles untereinander.
 def sec(*cards): return {"type": "grid", "cards": list(cards)}
@@ -848,8 +850,8 @@ v_uz = {"title": "Übergangszeit", "path": "uebergang", "icon": "mdi:weather-par
         "dense_section_placement": False, "sections": [
     {"type": "grid", "column_span": 3, "cards": [uz_warn, uz_ok, uz_wieder]},
     sec(uz_ctrl), sec(uz_temp), sec(uz_werte),
-    sec(uz_verlauf), sec(uz_info), sec(uz_normal, uz_stufen),
-    *[sec(g) for g in (uz_graphen[0][0], uz_graphen[0][1], uz_graphen[2][1], uz_graphen[1][0], uz_graphen[1][1], uz_graphen[2][0])],
+    sec(uz_verlauf), sec(uz_info, *uz_mitte), sec(uz_normal, uz_stufen),
+    *[sec(g) for g in (uz_graphen[2][1], uz_graphen[1][0], uz_graphen[2][0])],
     {"type": "grid", "column_span": 3, "cards": [uz_log]}]}
 
 # ---------- Hauptseite ganz unten: Wärmeleistung und Temperaturen 7 Tage (privat, statt der früheren Seite „Leistung“) ----------

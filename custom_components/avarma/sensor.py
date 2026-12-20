@@ -470,6 +470,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         ent = CalcSensor(c, key, name, fn, unit, dclass, MS, icon, attrs=attrs, prec=1)
         ent.pin(f"sensor.wp_{key}")
         ents.append(ent)
+    # P60 steht in der WP in 10 U/min – hier in rpm wie die Drehzahl, damit beide in einen Graphen passen
+    ent = CalcSensor(c, "luefter_hoechstdrehzahl", "Lüfter Höchstdrehzahl",
+                     lambda c: None if c.u(addr(60)) is None else c.u(addr(60)) * 10, "rpm", None, MS, "mdi:fan-chevron-up", prec=0)
+    ent.pin("sensor.wp_lufter_hochstdrehzahl")
+    ents.append(ent)
     ent = UebergangSensor(c, "ubergangszeit_status", "Übergangszeit Status", lambda c: c.uz_info.get("status"),
                      icon="mdi:weather-partly-cloudy", attrs=lambda c: c.uz_info)
     ent.pin("sensor.wp_ubergangszeit_status")
