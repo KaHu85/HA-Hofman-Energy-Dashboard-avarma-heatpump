@@ -158,6 +158,12 @@ v_status = {"title": "Arbeitsstatus", "path": "arbeitsstatus", "icon": "mdi:heat
               "icon_height": "44px", "avarma_wenn": "ww", "tap_action": {"action": "navigate", "navigation_path": "/waermepumpe/warmwasser"},
               "hold_action": {"action": "navigate", "navigation_path": "/waermepumpe/warmwasser"}}), full(bedienung), full(status), full(limits)]}]}
 
+# Tabelle über die volle Kartenbreite (Markdown-Tabellen werden nur so breit wie ihr Inhalt); keine Leerzeilen im HTML
+def zeile(zellen, fett=False):
+    f = (lambda x: f"<b>{x}</b>") if fett else str
+    return "<tr>" + "".join(f"<td{' align=\"right\"' if k else ''}>{f(x)}</td>" for k, x in enumerate(zellen)) + "</tr>"
+def breit(kopf, zeilen): return "\n\n<table width=\"100%\">" + zeile(kopf, True) + zeilen + "</table>\n\n"
+
 # ---------- Takte & Energie ----------
 starts_bar = {"type": "statistics-graph", "title": "Kompressor-Starts pro Tag (30 Tage)", "entities": [E("starts_wp")],
               "stat_types": ["change"], "period": "day", "days_to_show": 30, "chart_type": "bar"}
@@ -193,23 +199,18 @@ en_bar = {"type": "statistics-graph", "title": "Energie pro Tag (Display-Zähler
           "stat_types": ["change"], "period": "day", "days_to_show": 30, "chart_type": "bar"}
 en_hours = {"type": "markdown", "title": "Heute je Stunde (wie Display)", "content":
   "{% set p = states('" + E("e_prod_h") + "').split(',') %}{% set v = states('" + E("e_verb_h") + "').split(',') %}"
-  "| Std | erzeugt | verbraucht |\n|---|---:|---:|\n{% for i in range(24) %}{% set a = (p[i]|float(0))/10 %}{% set b = (v[i]|float(0))/10 %}"
-  "{% if a > 0 or b > 0 %}| {{ '%02d' % i }} | {{ a }} kWh | {{ b }} kWh |\n{% endif %}{% endfor %}"}
+  + breit(["Stunde", "Erzeugt (kWh)", "Verbraucht (kWh)"], "{% for i in range(24) %}{% set a = (p[i]|float(0))/10 %}{% set b = (v[i]|float(0))/10 %}{% if a > 0 or b > 0 %}"
+          + zeile(["{{ '%02d' % i }} Uhr", "{{ a | string | replace('.', ',') }}", "{{ b | string | replace('.', ',') }}"]) + "{% endif %}{% endfor %}")}
 v_takte = {"title": "Takte & Energie", "path": "takte", "icon": "mdi:counter", "type": "sections", "max_columns": 3, "sections": [
-    {"type": "grid", "cards": [H2("Kompressor-Starts")] + takt_tiles + [full(starts_bar), full(abtau_bar), nur_abtau(full(abtau_w_bar)), full(starts_week)]},
+    {"type": "grid", "cards": [H2("Kompressor-Starts")] + takt_tiles + [full(starts_bar), full(abtau_bar)]},
     {"type": "grid", "cards": [H2("Energie (Zähler der Wärmepumpe)")] + en_tiles + [full(en_bar)]},
-    {"type": "grid", "cards": [H2("Verlauf heute"), full(log_k), full(en_hours)]}]}
+    {"type": "grid", "cards": [H2("Verlauf heute"), full(log_k), full(en_hours), full(starts_week), nur_abtau(full(abtau_w_bar))]}]}
 
 # ---------- PV (optional, mit Netz-Sensor) und Einsparungen ----------
 SAV = "sensor.wp_heizkosten_wp_jahr"
 MON = "['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember']"
 J_FMT = ("{% macro n(v, d=0) %}{{ '–' if v is none or v is undefined else ('%.*f' | format(d, v)) | replace('.', ',') }}{% endmacro %}"
          "{% set M = " + MON + " %}")
-# Tabelle über die volle Kartenbreite (Markdown-Tabellen werden nur so breit wie ihr Inhalt); keine Leerzeilen im HTML
-def zeile(zellen, fett=False):
-    f = (lambda x: f"<b>{x}</b>") if fett else str
-    return "<tr>" + "".join(f"<td{' align=\"right\"' if k else ''}>{f(x)}</td>" for k, x in enumerate(zellen)) + "</tr>"
-def breit(kopf, zeilen): return "\n\n<table width=\"100%\">" + zeile(kopf, True) + zeilen + "</table>\n\n"
 FUEL = [("oel", "Heizöl"), ("gas", "Gas"), ("pellets", "Pellets"), ("holz", "Stückholz")]
 SRC_SER = [{"key": "pv", "name": "PV", "color": "#fbc02d"}, {"key": "akku", "name": "Akku", "color": "#26a69a"},
            {"key": "netz", "name": "Netz", "color": "#ef5350"}]

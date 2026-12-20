@@ -1170,17 +1170,6 @@ views:
       chart_type: bar
       grid_options:
         columns: full
-    - type: statistics-graph
-      title: Kompressor-Starts pro Woche
-      entities:
-      - sensor.wp_kompressor_starts_gesamt
-      stat_types:
-      - change
-      period: week
-      days_to_show: 180
-      chart_type: bar
-      grid_options:
-        columns: full
   - type: grid
     cards:
     - type: heading
@@ -1387,11 +1376,22 @@ views:
         columns: full
     - type: markdown
       title: Heute je Stunde (wie Display)
-      content: |-
-        {% set p = states('sensor.wp_energie_erzeugt_stunden_roh').split(',') %}{% set v = states('sensor.wp_energie_verbraucht_stunden_roh').split(',') %}| Std | erzeugt | verbraucht |
-        |---|---:|---:|
-        {% for i in range(24) %}{% set a = (p[i]|float(0))/10 %}{% set b = (v[i]|float(0))/10 %}{% if a > 0 or b > 0 %}| {{ '%02d' % i }} | {{ a }} kWh | {{ b }} kWh |
-        {% endif %}{% endfor %}
+      content: |+
+        {% set p = states('sensor.wp_energie_erzeugt_stunden_roh').split(',') %}{% set v = states('sensor.wp_energie_verbraucht_stunden_roh').split(',') %}
+
+        <table width="100%"><tr><td><b>Stunde</b></td><td align="right"><b>Erzeugt (kWh)</b></td><td align="right"><b>Verbraucht (kWh)</b></td></tr>{% for i in range(24) %}{% set a = (p[i]|float(0))/10 %}{% set b = (v[i]|float(0))/10 %}{% if a > 0 or b > 0 %}<tr><td>{{ '%02d' % i }} Uhr</td><td align="right">{{ a | string | replace('.', ',') }}</td><td align="right">{{ b | string | replace('.', ',') }}</td></tr>{% endif %}{% endfor %}</table>
+
+      grid_options:
+        columns: full
+    - type: statistics-graph
+      title: Kompressor-Starts pro Woche
+      entities:
+      - sensor.wp_kompressor_starts_gesamt
+      stat_types:
+      - change
+      period: week
+      days_to_show: 180
+      chart_type: bar
       grid_options:
         columns: full
 - title: Regelung
