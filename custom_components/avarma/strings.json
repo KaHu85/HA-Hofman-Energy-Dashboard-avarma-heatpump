@@ -60,20 +60,30 @@
         "sections": {
           "zaehler": {
             "name": "Own meters (electricity, heat)",
-            "description": "Without own meters the integration uses the heat pump's values (its electricity meter, heat from flow × spread). With an own meter (e.g. Shelly EM, calibrated meter via Modbus or optical reader, heat meter) all pages, COP, SPF, PV share and savings use it. When switching, it takes over today's, this month's and this year's values from the heat pump and counts on from there. The voltage for U × I can come from an own sensor or a fixed value instead of the heat pump's (often too low) internal value; the heat pump's kWh are then corrected in the same ratio from the next day on.",
+            "description": "Without own meters the integration uses the heat pump's values (its electricity meter, heat from flow × spread). With an own meter (e.g. Shelly EM, calibrated meter via Modbus or optical reader, heat meter) all pages, COP, SPF, PV share and savings use it. If the meter was already in Home Assistant, month and year are taken from its long-term statistics automatically; the time before that comes from the heat pump. If there is no history, enter the kWh so far (up to today) in the “this month / this year so far” fields – they apply once when saving and are empty again afterwards. The voltage for U × I can come from an own sensor or a fixed value instead of the heat pump's (often too low) internal value; the heat pump's kWh are then corrected in the same ratio from the next day on.",
             "data": {
               "strom_quelle": "Electricity: calculate with",
               "strom_zaehler": "Electricity: own meter (reading in kWh or Wh; several are added up, e.g. the three phases of a Shelly 3EM – for a single-phase heat pump only its phase)",
               "strom_leistung": "Electricity: own power (W, optional – several are added up, for a single-phase heat pump only its phase; otherwise U × I of the heat pump)",
               "strom_ampere": "Electricity: own current (A, optional; several, e.g. three phases, are averaged – for a single-phase heat pump only its phase; replaces “Kompressor Strom” in the dashboard)",
+              "start_strom_monat": "Electricity: this month so far",
+              "start_strom_jahr": "Electricity: this year so far",
               "waerme_quelle": "Heat: calculate with",
               "waerme_zaehler": "Heat: heat meter (reading in kWh, Wh or MWh)",
               "waerme_leistung": "Heat: heat meter power (W/kW, optional – otherwise flow × spread of the heat pump)",
+              "start_waerme_monat": "Heat: this month so far",
+              "start_waerme_jahr": "Heat: this year so far",
               "wp_vergleich": "Also show the heat pump's own values in the graphs (energy per day, power, current)",
               "spannung_quelle": "Voltage for U × I",
               "spannung_sensor": "Voltage: own sensor (V, e.g. Shelly or meter; for 3-phase the phase voltage ≈ 230 V, several phases are averaged – for a single-phase heat pump only its phase)",
               "spannung_wert": "Voltage: fixed value (V)",
               "abtau_abziehen": "Heat: subtract the heat taken during defrosting (honest COP/SPF) – when defrosting, the heat pump takes heat from the heating water and has to reheat it afterwards. Its heat counter (and most heat meters) only count forward. When ticked, this loss (flow × spread when negative) is subtracted from the heat used for COP and SPF and shown on “Takte & Energie”"
+            },
+            "data_description": {
+              "start_strom_monat": "Optional: kWh according to your own meter up to today. Leave empty if the meter has been in Home Assistant for longer – older values are then taken over automatically.",
+              "start_strom_jahr": "Optional: kWh according to your own meter up to today. Leave empty if the meter has been in Home Assistant for longer – older values are then taken over automatically.",
+              "start_waerme_monat": "Optional: kWh according to your own meter up to today. Leave empty if the meter has been in Home Assistant for longer – older values are then taken over automatically.",
+              "start_waerme_jahr": "Optional: kWh according to your own meter up to today. Leave empty if the meter has been in Home Assistant for longer – older values are then taken over automatically."
             }
           }
         }
@@ -83,7 +93,9 @@
       "uz_code_noetig": "The transition period is switched on. Without the technician code it could not write the normal values back – please switch it off on the „Übergangszeit“ page first (and wait until all normal values are set).",
       "fuehler_selten": "Room sensor reports too rarely for the control: {fuehler}. Please remove it and choose a sensor that reports at least every 4 hours.",
       "zaehler_noetig": "Own meters: please select a meter for “own meter”.",
-      "spannung_noetig": "Voltage: please select a voltage sensor for “own sensor”."
+      "spannung_noetig": "Voltage: please select a voltage sensor for “own sensor”.",
+      "start_ohne_zaehler": "kWh so far only work together with “own meter”. Please select it or clear the fields.",
+      "start_monat_jahr": "kWh so far: the month cannot be larger than the year."
     }
   },
   "selector": {

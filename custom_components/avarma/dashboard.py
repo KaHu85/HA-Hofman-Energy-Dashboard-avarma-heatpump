@@ -10,6 +10,7 @@ from __future__ import annotations
 import inspect
 import logging
 import os
+import re
 
 from homeassistant.components import frontend, persistent_notification
 from homeassistant.components.lovelace import dashboard as ll_dashboard
@@ -166,6 +167,45 @@ def mess_regeln(strom: bool, waerme: bool, ampere: str | None, vergleich: bool) 
     return {"tausch": tausch, "vgl": vgl}
 
 
+# Live-Sensoren, die es nur bis 15.18 bzw. erst ab 15.25 gibt (sensor.NUR_BIS_1518 / NUR_AB_1525)
+IDS_BIS_1518 = {"sensor.wp_evi_eintritt", "sensor.wp_evi_austritt"}
+IDS_AB_1525 = {"sensor.wp_wasserdruck", "sensor.wp_kompressor_lauft_seit", "sensor.wp_kompressor_steht_seit",
+               "sensor.wp_stromverbrauch_laut_wp", "sensor.wp_leistungsaufnahme_laut_wp", "sensor.wp_cop_aktuell_laut_wp",
+               "sensor.wp_cop_eer_laut_wp"}
+
+
+def _alte_software(node, alt: int = 1, _weg: set | None = None):
+    """Dashboard an die WP-Software anpassen: Namen und Erklärungen abweichender Parameter tauschen, Parameter und
+    Sensoren weglassen, die es bei dieser Version nicht gibt (bzw. die dort nur angezeigt werden)."""
+    from .params import SW_1525, WERK_1525, ersatz, fehlt, nur_anzeige
+
+    P_ALT, FEHLT_ALT = ersatz(alt), set(fehlt(alt)) | nur_anzeige(alt)
+    weg = _weg if _weg is not None else (IDS_BIS_1518 if alt == SW_1525 else IDS_AB_1525)
+
+    def nr(t: str) -> int | None:
+        m = re.match(r"(?:\*\*|number\.wp_set_)[Pp](\d+)[ _]", t)
+        return int(m[1]) if m else None
+
+    def raus(n) -> bool:
+        e = n.get("entity") if isinstance(n, dict) else n if isinstance(n, str) else None
+        return isinstance(e, str) and (nr(e) in FEHLT_ALT or e in weg)
+
+    if isinstance(node, list):
+        return [_alte_software(n, alt, weg) for n in node if not raus(n)]
+    if isinstance(node, dict):
+        node = {k: _alte_software(v, alt, weg) for k, v in node.items()}
+        if (p := nr(str(node.get("entity")))) in P_ALT and "name" in node:
+            node["name"] = f"P{p:02d} · {P_ALT[p][7]}"
+            if "werk" in node:
+                w = WERK_1525.get(p) if alt == SW_1525 else None
+                node["werk"] = "–" if w is None else f"{w:g}".replace(".", ",")
+        return node
+    if isinstance(node, str) and "**P" in node:
+        return "\n".join(f"**P{p:02d} {P_ALT[p][7]}** – {P_ALT[p][8]}" if (p := nr(z)) in P_ALT else z
+                         for z in node.split("\n") if nr(z) not in FEHLT_ALT)
+    return node
+
+
 def _ent(e):
     return e if isinstance(e, str) else e.get("entity") if isinstance(e, dict) else None
 
@@ -243,7 +283,7 @@ def kurznamen(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
 def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str] | None = None,
                    wetter: str | None = None, namen: dict[str, str] | None = None, mess: dict | None = None,
                    aussen_eigen: bool = True, abtau: bool = False, aussen_start: bool = False,
-                   ww: bool = True, reihenfolge: list[str] | None = None) -> str:
+                   ww: bool = True, reihenfolge: list[str] | None = None, alt: int = 0) -> str:
     """Mitgeliefertes Dashboard ohne abgewählte Seiten nach .storage schreiben (blockierend, im Executor aufrufen).
 
     Abgewählt ist nur, was es beim Speichern der Optionen schon gab (`known`); neue Seiten erscheinen zunächst.
@@ -263,6 +303,7 @@ def write_filtered(hass: HomeAssistant, pages: list[str] | None, known: list[str
     views = _abtau(_ww(views, ww), abtau)  # _ww zuerst: _abtau entfernt alle avarma_wenn-Markierungen
     if mess:
         views = _mess(views, mess)
+    views = _alte_software(views, int(alt or 0))  # auch bei 15.18: Parameter/Sensoren anderer Versionen ausblenden
     cfg["views"] = _namen(views, namen or {})
     path = hass.config.path(".storage", GEN_NAME)
     with open(path, "w", encoding="utf-8") as fh:

@@ -472,5 +472,16 @@
  "warmwasser": "sensor.wp_warmwasser",
  "ww_ladungen_heute": "sensor.wp_warmwasser_ladungen_heute",
  "ww_ladezeit_heute": "sensor.wp_warmwasser_ladezeit_heute",
- "zwangsabtauung": "button.wp_zwangsabtauung"
+ "zwangsabtauung": "button.wp_zwangsabtauung",
+ "set_p151": "number.wp_set_p151_parameter_151",
+ "p151": "sensor.wp_p151_parameter_151",
+ "set_p152": "number.wp_set_p152_parameter_152",
+ "p152": "sensor.wp_p152_parameter_152",
+ "wasserdruck": "sensor.wp_wasserdruck",
+ "komp_lauf": "sensor.wp_kompressor_lauft_seit",
+ "komp_steht": "sensor.wp_kompressor_steht_seit",
+ "wp_energie": "sensor.wp_stromverbrauch_laut_wp",
+ "wp_leistung": "sensor.wp_leistungsaufnahme_laut_wp",
+ "wp_cop_live": "sensor.wp_cop_aktuell_laut_wp",
+ "wp_cop_eer": "sensor.wp_cop_eer_laut_wp"
 }

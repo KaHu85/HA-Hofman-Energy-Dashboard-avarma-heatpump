@@ -20,7 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_AUSSEN_ANZEIGE, CONF_BATTERY_INVERT, CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_OUTDOOR_SENSOR, CONF_PAGES, CONF_PAGES_KNOWN, CONF_PROTOCOL, CONF_REIHENFOLGE, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_WEATHER, DEFAULT_SCAN, DOMAIN, PLATFORMS,
-    STATIC_URL,
+    REG_WP_VERSION, STATIC_URL,
 )
 from .coordinator import AvarmaCoordinator
 from .modbus import AvarmaModbus
@@ -157,6 +157,39 @@ def _grid_backfill(hass: HomeAssistant, strom_id: str, grid_id: str | list[str],
     return out
 
 
+def _software_meldung(hass: HomeAssistant, coord: AvarmaCoordinator) -> None:
+    """Hinweis bei WP-Software, deren Register-Tabelle noch nicht mit einer echten Anlage geprüft ist."""
+    from .const import KONTAKT_MAIL
+
+    if not coord.u(REG_WP_VERSION) or coord.software_geprueft:
+        persistent_notification.async_dismiss(hass, "avarma_software")
+        return
+    persistent_notification.async_create(
+        hass,
+        f"Die Wärmepumpe meldet die Software **{coord.software}**. Diese Version ist in der Integration noch nicht geprüft. "
+        "Werte werden angezeigt, Parameter mit bei anderen Versionen geänderter Bedeutung sind aber zum Schutz gesperrt "
+        "(Änderung dann bitte am Display).\n\n"
+        "Damit die Version sauber eingebaut werden kann, bitte einen **Diagnose-Download** an "
+        f"**{KONTAKT_MAIL}** schicken: Einstellungen → Geräte & Dienste → Avarma → ⋮ → Diagnosedaten herunterladen. "
+        "Am besten zwei Downloads (einmal bei laufendem Kompressor, einmal im Stillstand) und Fotos der Parameterseiten am Display.",
+        f"Avarma: WP-Software {coord.software} noch nicht geprüft", "avarma_software")
+
+
+def _version_aufraeumen(hass: HomeAssistant, entry: ConfigEntry, coord: AvarmaCoordinator) -> int:
+    """Entitäten entfernen, die es bei der erkannten WP-Software nicht gibt (z. B. nach einem Update)."""
+    from .params import SW_1525, fehlt, nur_anzeige
+    from .sensor import NUR_AB_1525, NUR_BIS_1518
+
+    weg = set(NUR_BIS_1518 if coord.alt == SW_1525 else NUR_AB_1525)
+    weg |= {f"p{p:03d}" for p in fehlt(coord.alt)} | {f"set_p{p:03d}" for p in (*fehlt(coord.alt), *nur_anzeige(coord.alt))}
+    reg, n = er.async_get(hass), 0
+    for ent in er.async_entries_for_config_entry(reg, entry.entry_id):
+        if str(ent.unique_id).removeprefix(f"{entry.entry_id}_") in weg:
+            reg.async_remove(ent.entity_id)
+            n += 1
+    return n
+
+
 def _fix_entity_ids(hass: HomeAssistant, entry: ConfigEntry, coord: AvarmaCoordinator) -> None:
     """Entity-IDs auf `wp_…` bringen, wie sie das Dashboard erwartet.
 
@@ -274,10 +307,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Übernahme der Abtau-Zählerstände nicht möglich: %s", err)
     await coord.async_config_entry_first_refresh()
+    coord.alt = coord.ist_alt()  # Parametertabelle passend zur WP-Software
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coord
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _fix_entity_ids(hass, entry, coord)
+    if n := _version_aufraeumen(hass, entry, coord):
+        _LOGGER.info("%s Entitäten entfernt, die es bei WP-Software %s nicht gibt", n, coord.software)
+    _software_meldung(hass, coord)
 
     _ids = lambda v: ",".join(v) if isinstance(v, list) else v  # noqa: E731
     g_init = "|".join(filter(None, (_ids(coord.grid_sensor), _ids(coord.battery_sensor),
@@ -399,7 +436,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             mess = mess_regeln(xs is not None, coord.ext("waerme"), coord.ampere_entity, coord.vergleich)
             return hass.async_add_executor_job(write_filtered, hass, d.get(CONF_PAGES), d.get(CONF_PAGES_KNOWN), d.get(CONF_WEATHER),
                                                kurznamen(hass, entry.entry_id), mess, bool(d.get(CONF_OUTDOOR_SENSOR)),
-                                               coord.abtau_abziehen, bool(d.get(CONF_AUSSEN_ANZEIGE)), ww, d.get(CONF_REIHENFOLGE))
+                                               coord.abtau_abziehen, bool(d.get(CONF_AUSSEN_ANZEIGE)), ww, d.get(CONF_REIHENFOLGE), coord.alt)
 
         ww_stand = [coord.u(addr(63)) != 0]  # P63 unbekannt (Parameter noch nicht gelesen) → Seite erst einmal zeigen
         try:  # nur die in den Optionen gewählten Seiten
@@ -433,6 +470,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _p63_geaendert()
         if async_register_dashboard(hass, fname):
             entry.async_on_unload(lambda: async_remove_dashboard(hass))
+    anders = [0]
+    gemeldet = [coord.u(REG_WP_VERSION)]
+
+    @callback
+    def _software_pruefen(_now) -> None:
+        """WP-Software gewechselt (z. B. Update 15.16 → 15.25): Entitäten und Dashboard mit der passenden Tabelle neu anlegen."""
+        anders[0] = anders[0] + 1 if coord.u(REG_WP_VERSION) and coord.ist_alt() != coord.alt else 0
+        if coord.u(REG_WP_VERSION) and coord.u(REG_WP_VERSION) != gemeldet[0]:
+            gemeldet[0] = coord.u(REG_WP_VERSION)
+            _software_meldung(hass, coord)  # z. B. Update innerhalb derselben Tabelle (15.25 → 15.30)
+        if anders[0] == 2:  # zwei Minuten hintereinander, kein einzelner Lesefehler
+            _LOGGER.info("WP-Software ist jetzt %s – Integration wird neu geladen", coord.u(REG_WP_VERSION))
+            hass.async_create_task(_reload(hass, entry))
+
+    entry.async_on_unload(async_track_time_interval(hass, _software_pruefen, timedelta(minutes=1)))
     entry.async_on_unload(entry.add_update_listener(_reload))
     return True
 

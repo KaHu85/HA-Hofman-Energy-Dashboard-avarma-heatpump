@@ -964,6 +964,13 @@ views:
       entities:
       - entity: switch.wp_ein_aus
         name: Wärmepumpe Ein/Aus
+        type: simple-entity
+        tap_action:
+          action: toggle
+          confirmation:
+            text: Wärmepumpe wirklich ein- bzw. ausschalten?
+        hold_action:
+          action: more-info
       - entity: select.wp_betriebsart
         name: Betriebsart
       - entity: switch.wp_nachtmodus
@@ -1317,6 +1324,12 @@ views:
       vertical: true
       grid_options:
         columns: 3
+    - type: markdown
+      text_only: true
+      show_empty: false
+      content: '{% set ns = namespace(z=[]) %}{% for n, e in [(''Wärme Monat'', ''sensor.wp_warme_monat_display''), (''Strom Monat'', ''sensor.wp_strom_monat_display''), (''Wärme Jahr'', ''sensor.wp_warme_jahr_wp_zahler''), (''Strom Jahr'', ''sensor.wp_strom_jahr_wp_zahler'')] %}{% set h = state_attr(e, ''herkunft'') %}{% if h and h != ''eigener Zähler'' %}{% set ns.z = ns.z + [n ~ '': '' ~ h] %}{% endif %}{% endfor %}{% if ns.z %}<small>{{ ns.z | join(''<br>'') }}</small>{% endif %}'
+      grid_options:
+        columns: full
     - type: heading
       heading: Heizstab E1/E2 (zählt die WP mit P116 = 1 und P118/P119 selbst in „Strom“ ein)
       heading_style: subtitle
@@ -3644,12 +3657,20 @@ views:
       - entity: number.wp_set_p70_wiederanlauf_nach_stromausfall
         name: P70 · Wiederanlauf nach Stromausfall
         werk: '1'
+      - entity: number.wp_set_p151_parameter_151
+        name: P151 · Smart Meter aktiv
+        werk: '0'
+      - entity: number.wp_set_p152_parameter_152
+        name: 'P152 · Smart Meter: Skalierungsfaktor'
+        werk: '40'
       grid_options:
         columns: full
     - type: markdown
       content: |-
         **P66 Wärmequelle (Auswahl)** – Werksliste: „Selected heat source“, 0–1. Modbus-Protokoll (TDB 24.11.2025): „Water source air cooling option“.
         **P70 Wiederanlauf nach Stromausfall** – 0 = aus, 1 = WP läuft nach Stromausfall im letzten Zustand weiter.
+        **P151 Smart Meter aktiv** – Erst ab WP-Software 15.25: Auswertung eines an die WP angeschlossenen Smart Meters (Werksliste: „Smart meter enable“), 0 = aus, 1 = ein.
+        **P152 Smart Meter: Skalierungsfaktor** – Erst ab WP-Software 15.25 (Werksliste: „Scaling Factor“, 30–60 %). Bedeutung im Detail nicht bekannt.
       grid_options:
         columns: full
     - type: custom:avarma-param-card
@@ -4131,6 +4152,13 @@ views:
     - sensor.wp_abtauung_erzwungen_roh
     - sensor.wp_evi_eintritt
     - sensor.wp_evi_austritt
+    - sensor.wp_wasserdruck
+    - sensor.wp_kompressor_lauft_seit
+    - sensor.wp_kompressor_steht_seit
+    - sensor.wp_stromverbrauch_laut_wp
+    - sensor.wp_leistungsaufnahme_laut_wp
+    - sensor.wp_cop_aktuell_laut_wp
+    - sensor.wp_cop_eer_laut_wp
     - sensor.wp_evi_temperaturdifferenz
     - sensor.wp_evi_eev_schritte
     - sensor.wp_temperaturdifferenz_hauptkreis
@@ -4256,7 +4284,9 @@ views:
         | E27 | Umgebungstemperatur über Obergrenze | Umgebungstemperatur über 45 °C. |
         | E28 | Wassereintrittstemperatur zu hoch (Kühlen) | Kühlen: Wassereintritt über 40 °C. Ausschalten und Wasser vor dem Einschalten unter 40 °C abkühlen lassen. |
         | E29 | Sensorfehler Raumtemperatur | Fühler: Unterbrechung oder Kurzschluss. |
+        | E30 | Wasserdurchfluss zu hoch |  |
         | E32 | Wasseraustrittstemperatur zu hoch (Heizen) | Austrittstemperatur über 75 °C. Umwälzpumpe und Wasserfilter prüfen. |
+        | E33 | Kommunikationsfehler Smart Meter |  |
         | E36 | Kommunikationsfehler DC-Lüfterplatine | Kommunikationskabel zur Lüfterplatine prüfen. |
         | E40 | Wasseraustrittstemperatur zu niedrig (Kühlen) | Austrittstemperatur unter 5 °C. Umwälzpumpe und Wasserfilter prüfen. |
         | E44 | Störung DC-Lüftermotor 1 | Motorleitung prüfen oder Motor defekt. |

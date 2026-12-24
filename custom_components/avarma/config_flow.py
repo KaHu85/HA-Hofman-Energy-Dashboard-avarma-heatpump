@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -36,7 +37,7 @@ from .const import (
     CONF_CLOCK_SYNC, CONF_DASHBOARD, CONF_NOTIFY, CONF_PROTOCOL, CONF_SCAN_INTERVAL, CONF_SLAVE, CONF_TECH_CODE, CONF_TECH_SWITCH,
     DEFAULT_PORT, DEFAULT_SCAN, DEFAULT_SLAVE, DOMAIN,
     CONF_STROM_AMPERE, CONF_STROM_LEISTUNG, CONF_STROM_QUELLE, CONF_STROM_ZAEHLER, CONF_VERGLEICH, CONF_ABTAU,
-    CONF_WAERME_LEISTUNG, CONF_WAERME_QUELLE, CONF_WAERME_ZAEHLER, QUELLE_EXT, QUELLE_WP,
+    CONF_START, START_FELDER, CONF_WAERME_LEISTUNG, CONF_WAERME_QUELLE, CONF_WAERME_ZAEHLER, QUELLE_EXT, QUELLE_WP,
     CONF_SPANNUNG_QUELLE, CONF_SPANNUNG_SENSOR, CONF_SPANNUNG_WERT, SPANNUNG_FEST, SPANNUNG_SENSOR, SPANNUNG_STANDARD,
     SPANNUNG_WP,
 )
@@ -140,11 +141,23 @@ class AvarmaOptionsFlow(OptionsFlow):
                 errors["base"] = "zaehler_noetig"
             elif zaehler.get(CONF_SPANNUNG_QUELLE) == SPANNUNG_SENSOR and not zaehler.get(CONF_SPANNUNG_SENSOR):
                 errors["base"] = "spannung_noetig"
+            elif any(zaehler.get(f"start_{f}") is not None and zaehler.get(f"{f.split('_')[0]}_quelle") != QUELLE_EXT
+                     for f in START_FELDER):
+                errors["base"] = "start_ohne_zaehler"
+            elif any((m := zaehler.get(f"start_{k}_monat")) is not None and (j := zaehler.get(f"start_{k}_jahr")) is not None
+                     and m > j for k in ("strom", "waerme")):
+                errors["base"] = "start_monat_jahr"
             elif selten:
                 errors["base"] = "fuehler_selten"
                 platz["fuehler"] = ", ".join(
                     f"{st.name if (st := self.hass.states.get(e)) else e} ({h} h)" for e, h in selten)
             else:
+                start = dict(self.config_entry.options.get(CONF_START) or {})
+                for f in START_FELDER:  # gelten einmal ab jetzt, das Formular zeigt sie danach wieder leer
+                    if (w := zaehler.pop(f"start_{f}", None)) is not None:
+                        start[f] = [w, round(time.time())]
+                if start:
+                    zaehler[CONF_START] = start
                 return self.async_create_entry(data={**user_input, **zaehler, CONF_PAGES_KNOWN: list(PAGES)})
             user_input = {**user_input, **zaehler}
         o = {**self.config_entry.options, **(user_input or {})}
@@ -206,6 +219,9 @@ def _zaehler_schema(o: dict) -> vol.Schema:
     leistung_n = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="power", multiple=True))
     ampere = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="current", multiple=True))
 
+    kwh = selector.NumberSelector(selector.NumberSelectorConfig(
+        min=0, max=200000, step="any", unit_of_measurement="kWh", mode=selector.NumberSelectorMode.BOX))
+
     def opt(key, sel):
         v = o.get(key)
         if getattr(sel, "config", {}).get("multiple") and isinstance(v, str):
@@ -215,8 +231,10 @@ def _zaehler_schema(o: dict) -> vol.Schema:
     return vol.Schema({
         vol.Required(CONF_STROM_QUELLE, default=o.get(CONF_STROM_QUELLE, QUELLE_WP)): QUELLE_SEL,
         **opt(CONF_STROM_ZAEHLER, energie_n), **opt(CONF_STROM_LEISTUNG, leistung_n), **opt(CONF_STROM_AMPERE, ampere),
+        **opt("start_strom_monat", kwh), **opt("start_strom_jahr", kwh),
         vol.Required(CONF_WAERME_QUELLE, default=o.get(CONF_WAERME_QUELLE, QUELLE_WP)): QUELLE_SEL,
         **opt(CONF_WAERME_ZAEHLER, energie), **opt(CONF_WAERME_LEISTUNG, leistung),
+        **opt("start_waerme_monat", kwh), **opt("start_waerme_jahr", kwh),
         vol.Required(CONF_SPANNUNG_QUELLE, default=o.get(CONF_SPANNUNG_QUELLE, SPANNUNG_WP)): SPANNUNG_SEL,
         **opt(CONF_SPANNUNG_SENSOR, selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class="voltage", multiple=True))),
         vol.Required(CONF_SPANNUNG_WERT, default=o.get(CONF_SPANNUNG_WERT, SPANNUNG_STANDARD)): selector.NumberSelector(

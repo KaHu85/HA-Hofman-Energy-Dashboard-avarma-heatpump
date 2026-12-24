@@ -1,13 +1,20 @@
 # Avarma / Hofman Parameterliste – Display-Nummerierung, Display-Skalierung (abgeglichen mit Fotos 19.10.2026)
 # Namen, Bedeutung, Bereiche und Werkswerte nach der Hofman-Werksliste 9 kW (PCB V15.18, Controller V2.18), Stand 24.11.2026
 # (P, scale, unit, min, max, level U=Benutzer(Code 99, blau)/T=Techniker(weiß)/X=gesperrt, group, name, Erklärung)
-def addr(p):
+# WP-Software ab 15.25 (Hofman-Tabelle V15.25, abgeglichen mit Display und Download einer 15.25-Anlage, 23.12.2026):
+# P34/P66 = C1-Pumpe Handbetrieb/-drehzahl, P137/P138 = PFC, P139–P143 = Ventiltakte/Hochdruckschwellen auf 8327–8331
+ADDR_1525 = {34: 6667, 66: 6668, 137: 6673, 138: 6674, 139: 8327, 140: 8328, 141: 8329, 142: 8330, 143: 8331}
+SW_1525 = 3  # Wert von coordinator.alt / ist_alt() für WP-Software ab 15.19 (Tabelle 15.25)
+
+
+def addr(p, alt: int = 0):
+    if alt == SW_1525 and p in ADDR_1525: return ADDR_1525[p]
     if p in (0, 1): return 8192 + p
     if 2 <= p <= 5: return 4096 + p          # Steuerblock: P02..P05 = 4098..4101
     if 6 <= p <= 104: return 8190 + p
     if p in (105, 106): return 8194 + (p - 105)
     if 107 <= p <= 120: return 8188 + p
-    if 121 <= p <= 150: return 8190 + p
+    if 121 <= p <= 152: return 8190 + p
     if 201 <= p <= 208: return 4864 + (p - 201)   # SG-Ready PSG1..8
     raise ValueError(p)
 
@@ -166,6 +173,8 @@ P = [
  (148, 0.1, '°C', 18, 35, 'U', G_HEIZ, 'Zweite Temperaturzone: Soll', 'Werksliste: „Dual temperature zone setting temperature“. In der Smart-Life-App „R2_setting“.'),
  (149, 1, 'min', 1, 60, 'U', G_PUMPE, 'Pumpe C2: Taktverzögerung', 'Werksliste: „C2 pump jog delay time“.'),
  (150, 1, 's', 0, 100, 'U', G_SYS, 'Vierwegeventil: Startverzögerung', 'Werksliste: „Four-way valve delayed start time“.'),
+ (151, 1, None, 0, 1, 'T', G_SYS, 'Smart Meter aktiv', 'Erst ab WP-Software 15.25: Auswertung eines an die WP angeschlossenen Smart Meters (Werksliste: „Smart meter enable“), 0 = aus, 1 = ein.'),
+ (152, 1, '%', 30, 60, 'T', G_SYS, 'Smart Meter: Skalierungsfaktor', 'Erst ab WP-Software 15.25 (Werksliste: „Scaling Factor“, 30–60 %). Bedeutung im Detail nicht bekannt.'),
  (201, 1, None, 0, 1, 'U', G_SYS, 'SG-Ready aktiv', '0 = aus, 1 = ein.'),
  (202, 1, '°C', 0, 75, 'U', G_SYS, 'SG-Ready Heizen: Soll bei Einschaltempfehlung', 'Heiz-Soll bei SG-Ready-Einschaltempfehlung, 25–75 °C (0 = aus).'),
  (203, 1, '°C', 0, 75, 'U', G_SYS, 'SG-Ready Heizen: Soll bei Einschaltbefehl', 'Heiz-Soll bei SG-Ready-Einschaltbefehl, 25–75 °C (0 = aus).'),
@@ -186,11 +195,11 @@ WERK = {0: 0, 1: 2, 2: 45, 3: 12, 4: 45, 5: 21, 6: 5.0, 7: 5.0, 8: 45.0, 9: 0, 1
         93: 2.5, 94: 2.0, 95: 3.0, 96: 0.5, 97: 50, 98: 0, 99: 0, 100: 0, 101: 480, 102: 12.0, 103: 60, 104: 50, 105: 30, 106: 60,
         107: 3, 108: 1, 109: 100, 110: 97, 111: 95, 112: 100, 113: 30, 114: 2, 115: 83, 116: 0, 117: 0, 118: 0, 119: 0, 121: 0,
         122: 0, 123: 10, 124: 20.0, 125: 20.0, 126: 5, 127: 20.0, 128: 50.0, 129: 10, 130: 50.0, 131: 50.0, 132: 5, 133: 50.0,
-        134: 20.0, 135: 17.0, 136: 5.0, **{p: 0 for p in range(137, 146)}, 146: 25.0, 147: 0, 148: 25.0, 149: 15, 150: 0,
+        134: 20.0, 135: 17.0, 136: 5.0, **{p: 0 for p in range(137, 146)}, 146: 25.0, 147: 0, 148: 25.0, 149: 15, 150: 0, 151: 0, 152: 40,
         201: 0, **{p: None for p in range(202, 208)}, 208: 0}
 
 # Entity-IDs bleiben bei den früheren Namen (sonst brechen Dashboard, Verlauf und Automationen): P -> Name für die ID
-ID_NAME = {18: 'Warmwasser nach Heizkurve', 24: 'E-Heizung E1/E2: Stopp-Hysterese', 26: 'Abtau: Intervall-Faktor', 27: 'Abtau: Zyklus', 37: 'Lüfter-Kennlinie Heizen', 38: 'Lüfter-Kennlinie Kühlen', 40: 'Festfrequenz-Funktion', 42: 'Strom: keine Frequenzerhöhung ab', 49: 'Heißgas-Überhitzung P', 50: 'Heißgas-Überhitzung D', 66: 'Wasser-/Luftkühlung Option', 68: 'Durchflusssensor-Typ', 74: 'EVI-Ventil Regelart', 75: 'EVI Anfangsöffnung', 76: 'EVI Parameter 76', 77: 'EVI Überhitzung Heizen', 78: 'EVI Überhitzung Kühlen', 79: 'WLAN Upload-Intervall', 82: '2. Wärmeerzeuger: Start unter', 85: 'Abtau: max. Außentemperatur', 89: 'Sauggas-Überhitzung P', 90: 'Sauggas-Überhitzung D', 96: 'Soll-Überhitzung Heizen (25…45 °C)', 97: 'Parameter 97 (Frequenz)', 104: 'Kompressor Startfrequenz', 105: 'Startplateau Frequenz', 106: 'Startplateau Dauer', 107: 'PRt Berechnung', 136: 'Heizkurve: Wiedereinschalten unter', 137: 'Parameter 137', 138: 'Parameter 138', 139: 'Parameter 139', 140: 'Parameter 140', 141: 'Parameter 141', 142: 'Parameter 142', 143: 'Parameter 143', 144: 'Parameter 144', 145: 'Parameter 145', 146: 'Parameter 146', 147: 'Parameter 147', 148: 'Parameter 148', 149: 'Parameter 149', 150: 'Parameter 150', 201: 'SG-Ready PSG1', 202: 'SG-Ready PSG2', 203: 'SG-Ready PSG3', 204: 'SG-Ready PSG4', 205: 'SG-Ready PSG5', 206: 'SG-Ready PSG6', 207: 'SG-Ready PSG7', 208: 'SG-Ready PSG8'}
+ID_NAME = {18: 'Warmwasser nach Heizkurve', 34: 'EEV manuell Kühlen', 24: 'E-Heizung E1/E2: Stopp-Hysterese', 26: 'Abtau: Intervall-Faktor', 27: 'Abtau: Zyklus', 37: 'Lüfter-Kennlinie Heizen', 38: 'Lüfter-Kennlinie Kühlen', 40: 'Festfrequenz-Funktion', 42: 'Strom: keine Frequenzerhöhung ab', 49: 'Heißgas-Überhitzung P', 50: 'Heißgas-Überhitzung D', 66: 'Wasser-/Luftkühlung Option', 68: 'Durchflusssensor-Typ', 74: 'EVI-Ventil Regelart', 75: 'EVI Anfangsöffnung', 76: 'EVI Parameter 76', 77: 'EVI Überhitzung Heizen', 78: 'EVI Überhitzung Kühlen', 79: 'WLAN Upload-Intervall', 82: '2. Wärmeerzeuger: Start unter', 85: 'Abtau: max. Außentemperatur', 89: 'Sauggas-Überhitzung P', 90: 'Sauggas-Überhitzung D', 96: 'Soll-Überhitzung Heizen (25…45 °C)', 97: 'Parameter 97 (Frequenz)', 104: 'Kompressor Startfrequenz', 105: 'Startplateau Frequenz', 106: 'Startplateau Dauer', 107: 'PRt Berechnung', 136: 'Heizkurve: Wiedereinschalten unter', 137: 'Parameter 137', 138: 'Parameter 138', 139: 'Parameter 139', 140: 'Parameter 140', 141: 'Parameter 141', 142: 'Parameter 142', 143: 'Parameter 143', 144: 'Parameter 144', 145: 'Parameter 145', 146: 'Parameter 146', 147: 'Parameter 147', 148: 'Parameter 148', 149: 'Parameter 149', 150: 'Parameter 150', 151: 'Parameter 151', 152: 'Parameter 152', 201: 'SG-Ready PSG1', 202: 'SG-Ready PSG2', 203: 'SG-Ready PSG3', 204: 'SG-Ready PSG4', 205: 'SG-Ready PSG5', 206: 'SG-Ready PSG6', 207: 'SG-Ready PSG7', 208: 'SG-Ready PSG8'}
 
 
 def id_name(p: int, name: str) -> str:
@@ -219,3 +228,89 @@ WERK_MODELLE = {n: {**WERK_ALLE, **_ABW.get(n, {})} for n in MODELLE}
 def werk(modell, p):
     """Werkseinstellung von Parameter p für das Modell (unbekanntes Modell → 9 kW)."""
     return WERK_MODELLE.get(modell or MODELL_STANDARD, WERK_MODELLE[MODELL_STANDARD]).get(p)
+
+
+# WP-Software bis 15.16: P74–P79 haben dort eine andere Bedeutung. Namen, Bereiche und Einheiten nach dem
+# Modbus-Protokoll HE-AI-290-00-000V-V03_TDB vom 24.11.2025, bestätigt durch die Werte von zwei Anlagen mit 15.16 (20.12.2026).
+# Werkswerte sind dafür nicht bekannt. P149/P150 gibt es dort nicht (Display endet bei P148).
+P_ALT = {r[0]: r for r in [
+    (72, 1, '×10 U/min', 0, 150, 'T', G_LUEF, 'Lüfter manuelle Drehzahl', 'Nur bei P71 = 0. Feste Lüfterdrehzahl in 10 U/min (40 = 400 U/min). Achtung: 0 bedeutet Stillstand. Gilt für WP-Software 15.16.'),
+    (74, 1, None, 0, 3, 'T', G_EEV, 'EVI-Ventil: Regelart', '0 = keine, 1 = Tabelle, 2 = manuell, 3 = automatisch. Gilt für WP-Software 15.16.'),
+    (75, 1, 'P', 40, 480, 'T', G_EEV, 'EVI-Ventil: Anfangsöffnung Heizen', 'Öffnung in Schritten beim Start im Heizbetrieb. Gilt für WP-Software 15.16.'),
+    (76, 1, 'P', 40, 480, 'T', G_EEV, 'EVI-Ventil: Anfangsöffnung Kühlen', 'Öffnung in Schritten beim Start im Kühlbetrieb. Gilt für WP-Software 15.16.'),
+    (77, 0.1, 'K', -5, 10, 'T', G_EEV, 'EVI-Ventil: Überhitzung Heizen', 'Überhitzung der Zwischeneinspritzung im Heizbetrieb. Gilt für WP-Software 15.16.'),
+    (78, 0.1, 'K', -5, 10, 'T', G_EEV, 'EVI-Ventil: Überhitzung Kühlen', 'Überhitzung der Zwischeneinspritzung im Kühlbetrieb. Gilt für WP-Software 15.16.'),
+    (79, 1, 's', 0, 9999, 'T', G_SYS, 'WLAN: Sende-Intervall', 'Wie oft das WLAN-Modul Daten hochlädt. Nur Anzeige, der erlaubte Bereich ist nicht bekannt. Gilt für WP-Software 15.16.'),
+]}
+FEHLT_ALT = (149, 150, 151, 152)
+# Vor 15.16 (Werte einer Anlage mit 15.14, 20.12.2026): Bedeutung nicht bekannt, nur Anzeige des Rohwerts
+P_1514 = {r[0]: r for r in [
+    (116, 1, None, 0, 65535, 'U', G_EHZ, 'Bedeutung unbekannt', 'Bei dieser älteren WP-Software ist die Bedeutung nicht bekannt. Nur Anzeige des Rohwerts.'),
+    (147, 1, None, 0, 65535, 'U', G_SYS, 'Bedeutung unbekannt', 'Bei dieser älteren WP-Software ist die Bedeutung nicht bekannt. Nur Anzeige des Rohwerts.'),
+]}
+FEHLT_1514 = (148, 149, 150, 151, 152)
+
+# WP-Software ab 15.25: Bedeutungen nach der Hofman-Tabelle V15.25, geprüft an Display-Fotos und Download einer 15.25-Anlage
+# (23.12.2026). P34/P66/P137/P138 liegen dort auf anderen Registern (ADDR_1525) und werden nur angezeigt.
+_N25 = " Gilt für WP-Software 15.25."
+P_1525 = {r[0]: r for r in [
+    (5, 0.1, '°C', 18, 35, 'U', G_HEIZ, 'Raum-Soll', 'Raum-Solltemperatur in 0,1 °C (ab 15.25, vorher ganze Grad). Nur mit Raumfühler/Thermostat (P67) wirksam.' + _N25),
+    (18, 1, None, 0, 2, 'U', G_SYS, 'Eingang K3: Funktion', '0 = Fern-Ein/Aus, 1 = Fern-Ein/Aus nur Warmwasser, 2 = Raumthermostat Ein/Aus.' + _N25),
+    (34, 1, None, 0, 1, 'X', G_PUMPE, 'Pumpe C1: Handbetrieb', '0 = aus, 1 = feste Drehzahl aus P66. Nur Anzeige (Testfunktion am Display).' + _N25),
+    (65, 1, None, 0, 4, 'U', G_PUMPE, 'Pumpe C2 Funktion', '0 = Zusatzpumpe, 1 = Heizkreispumpe, 2 = läuft immer, 3 = stoppt mit der WP, 4 = 15 min aus / 1 min an.' + _N25),
+    (66, 1, '%', 0, 100, 'X', G_PUMPE, 'Pumpe C1: Handdrehzahl', 'Drehzahl der Pumpe C1 im Handbetrieb (P34). Nur Anzeige.' + _N25),
+    (67, 1, None, 0, 2, 'U', G_SYS, 'Raumthermostat', '0 = aus, 1 = eine Zone, 2 = zwei Zonen.' + _N25),
+    (81, 1, None, 0, 4, 'U', G_EHZ, 'E1/E2 Funktion', '0 = Zusatzheizung, 1 = zweite Wärmequelle, 2 = WP + E-Heizung, 3 = WP + Kessel, 4 = dreistufige E-Heizung.' + _N25),
+    (137, 1, None, 0, 1, 'X', G_KOMP, 'PFC-Schalter freigeben', 'Leistungsfaktorkorrektur (PFC) des Verdichterantriebs, 0/1. Nur Anzeige.' + _N25),
+    (138, 1, None, 0, 1, 'X', G_KOMP, 'PFC-Schalter', 'Leistungsfaktorkorrektur (PFC) ein/aus, 0/1. Nur Anzeige.' + _N25),
+    (139, 1, 's', 0, 120, 'T', G_EEV, 'EEV: Regeltakt', 'Abstand der Regelschritte des Expansionsventils (Werksliste: „EEV valve adjustment time“).' + _N25),
+    (140, 1, 's', 0, 120, 'T', G_EEV, 'EVI-Ventil: Regeltakt', 'Abstand der Regelschritte des EVI-Ventils (Werksliste: „EVI valve adjustment time“).' + _N25),
+    (141, 0.1, 'bar', 0, 120, 'T', G_EEV, 'EEV: nicht schließen über Hochdruck', 'Über diesem Hochdruck schließt das Expansionsventil nicht weiter (Werksliste: „High-pressure protection against valve closure“).' + _N25),
+    (142, 0.1, 'bar', 0, 120, 'T', G_EEV, 'Ventilanpassung: Hochdruckschwelle 1', 'Werksliste: „Valve adjustment high-pressure threshold 1“.' + _N25),
+    (143, 0.1, 'bar', 0, 120, 'T', G_EEV, 'Ventilanpassung: Hochdruckschwelle 2', 'Werksliste: „Valve adjustment high-pressure threshold 2“.' + _N25),
+    (202, 1, '°C', 0, 75, 'U', G_SYS, 'SG-Ready Heizen: Soll', 'Heiz-Soll bei SG-Ready, 25–75 °C (0 = aus). Ab 15.25 nur noch ein Wert statt Empfehlung/Befehl.' + _N25),
+    (204, 1, '°C', 0, 25, 'U', G_SYS, 'SG-Ready Kühlen: Soll', 'Kühl-Soll bei SG-Ready, 7–25 °C (0 = aus).' + _N25),
+    (206, 1, '°C', 0, 70, 'U', G_SYS, 'SG-Ready Warmwasser: Soll', 'WW-Soll bei SG-Ready, 25–70 °C (0 = aus).' + _N25),
+]}
+FEHLT_1525 = (144, 203, 205, 207)  # P144 laut Tabelle Reserve, P203/P205/P207 entfallen
+# Werkswerte 9 kW ab 15.25 (Hofman-Liste 15.25 lt. Forum; P139–P143 von der ersten 15.25-Anlage, P139 dort von 60 auf 30 s geändert)
+WERK_1525 = {52: 26.8, 92: 0, 93: 0, 94: 0.5, 105: 50, 136: 10.0, 18: 0, 34: 0, 66: 0, 137: 0, 138: 0,
+             139: 60, 140: 60, 141: 27.5, 142: 29.0, 143: 29.5}
+WERK_1525_ALLE = {18, 34, 66, 137, 138, 139, 140, 141, 142, 143}  # für alle Modelle angenommen, Rest nur 9 kW bekannt
+
+
+def ersatz(alt: int) -> dict[int, tuple]:
+    """Abweichende Parameter: alt = 0 ab 15.17, 1 = 15.16, 2 = vor 15.16, 3 = ab 15.25 (SW_1525)."""
+    if not alt:
+        return {}
+    if alt == SW_1525:
+        return P_1525
+    if alt < 2:
+        return P_ALT
+    return {p: (*r[:8], r[8].replace("Gilt für WP-Software 15.16.", "Bestätigt nur für WP-Software 15.16."))
+            for p, r in P_ALT.items()} | P_1514
+
+
+def fehlt(alt: int) -> tuple[int, ...]:
+    """Parameter, die es bei dieser WP-Software nicht gibt."""
+    if alt == SW_1525:
+        return FEHLT_1525
+    return (151, 152) if not alt else FEHLT_ALT if alt < 2 else FEHLT_1514
+
+
+def nur_anzeige(alt: int) -> set[int]:
+    """Parameter, die bei dieser WP-Software nur angezeigt werden (keine Eingabe)."""
+    return {p for p, r in ersatz(alt).items() if r[5] == 'X'}
+
+
+def werk_sw(modell, p, alt: int):
+    """Werkseinstellung passend zur WP-Software; None = nicht bekannt bzw. „aus“."""
+    if alt == SW_1525 and p in WERK_1525 and (p in WERK_1525_ALLE or (modell or MODELL_STANDARD) == MODELL_STANDARD):
+        return WERK_1525[p]
+    return werk(modell, p)
+
+
+def tabelle(alt: int) -> list[tuple]:
+    """Parameterliste passend zur WP-Software (ohne Parameter, die es dort nicht gibt)."""
+    e, weg = ersatz(alt), set(fehlt(alt))
+    return [e.get(r[0], r) for r in P if r[0] not in weg]

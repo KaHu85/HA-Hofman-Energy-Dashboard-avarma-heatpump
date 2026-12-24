@@ -28,7 +28,7 @@ Modbus RTU, **9600 Baud, 8N1, Slave 1**, Funktionscode 0x03 (lesen) / 0x06 (schr
 | 4359 | Heißgas Td | 0,1 °C |
 | 4360 | Außentemperatur | 0,1 °C |
 | 4361 | Sauggas Ts | 0,1 °C |
-| 4362 / 4363 | EVI Ein/Aus (-32768 = kein Fühler) | 0,1 °C |
+| 4362 / 4363 | bis 15.18: EVI Ein/Aus (-32768 = kein Fühler); ab 15.25: Wasserdruck / Reserve | 0,1 °C bzw. 0,1 bar |
 | 4364 | Kältemittel flüssig (Ty) | 0,1 °C |
 | 4365 | Rücklauf TIn | 0,1 °C |
 | 4366 | Vorlauf TOut | 0,1 °C |
@@ -57,7 +57,10 @@ Modbus RTU, **9600 Baud, 8N1, Slave 1**, Funktionscode 0x03 (lesen) / 0x06 (schr
 | 4612 | Aktueller Betrieb (0 aus, 1 WW, 2 Heizen, 4 Kühlen) | – |
 | 4613 | Abtauvorgänge | 1 |
 | 4615 / 4616 | Software Platine / Display | – |
-| 4617 / 4618 | laut Hofman-Tabelle 15.18: R290-Konzentration / Alarmgrenze, 15.25: Laufzeit- / Stillstandszähler des Kompressors – nicht ausgewertet | – |
+| 4617 / 4618 | 15.18: R290-Konzentration / Alarmgrenze (ohne Sensor, nicht ausgewertet); ab 15.25: Kompressor läuft seit / steht seit | s |
+| 4623 | ab 15.25: Stromverbrauch laut WP | kWh |
+| 4624 | ab 15.25: Leistungsaufnahme laut WP | 0,01 kW |
+| 4625 / 4626 | ab 15.25: COP aktuell / COP-EER laut WP | 0,01 |
 | 4619 | Alarm-Flag – nicht ausgewertet | 0/1 |
 | 4628–4635 | Fehlerspeicher (8 Einträge, Code = E-Nummer) | – |
 

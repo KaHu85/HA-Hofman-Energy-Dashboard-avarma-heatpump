@@ -74,10 +74,21 @@ REG_STARTS = 4608
 REG_DEFROSTS = 4613
 REG_OIL = 4609
 REG_WP_VERSION = 4353
-# Diese Register haben ab WP-Software 15.25 eine andere Bedeutung bzw. Einheit (Hofman-Tabellen V15.18 / V15.25):
-# P05 (0,1 °C statt 1 °C) und 8327–8334 (Ventilzeiten/Hochdruckschwellen statt Resonanzfrequenzen) → dort nicht schreiben
+# Geprüfte WP-Software (Register-Tabelle bestätigt mit Downloads echter Anlagen). Gruppen siehe coordinator.ist_alt():
+# 0 = 15.17/15.18, 1 = 15.16, 2 = älter als 15.16, 3 = ab 15.19 (Tabelle 15.25, params.SW_1525)
+VERSION_ALT = 1516
 VERSION_BEKANNT = 1518
-SPERRE_NEU = {4101, *range(8327, 8335)}
+VERSION_1525 = 1525
+GEPRUEFT = {1514, 1516, 1518, 1525}
+KONTAKT_MAIL = "github.kahu85@gmail.com"
+# Register, deren Bedeutung, Einheit oder Bereich sich zwischen den bekannten Versionen unterscheidet. Bei ungeprüfter
+# oder unbekannter WP-Software werden sie nicht geschrieben (Hofman-Tabellen V15.18/V15.25, Protokoll 24.11.2025, Downloads).
+AENDERT = {4101, 8208, 8224, 8255, 8256, 8257, 8262, *range(8264, 8270), 8271, 8304, *range(8327, 8336), *range(8337, 8343),
+           6667, 6668, 6673, 6674, *range(4864, 4872)}
+# P74–P79: erst ab 15.18 Unterkühlungs-Regelung, bei 15.16 EVI-Ventil und WLAN-Intervall (Tabelle P_ALT in params.py)
+SPERRE_ALT = set(range(8264, 8270))
+# Vor 15.16 (gesehen: 15.14): P116 und P147 enthalten Werte außerhalb ihres Bereichs (103 und 350)
+SPERRE_1514 = {8304, 8337}
 REG_HIST = 4628
 
 MODES = {1: "Warmwasser", 2: "Heizen", 3: "Heizen + Warmwasser", 4: "Kühlen", 5: "Kühlen + Warmwasser"}
@@ -94,8 +105,8 @@ ERR = {1: "Sensorfehler Außenlufttemperatur", 2: "Sensorfehler Verdampfertemper
        17: "Schutz gegen zu hohe Verdichtungstemperatur", 18: "EEPROM-Parameterfehler", 20: "Schutz IPM", 21: "Spannungsfehler",
        22: "Wassertemperaturdifferenz zu hoch", 23: "Trinkwasser-Frostschutz 2×", 24: "AC-Frostschutz 2×",
        26: "Sensorfehler Temperatur T6", 27: "Umgebungstemperatur über Obergrenze", 28: "Wassereintrittstemperatur zu hoch (Kühlen)",
-       29: "Sensorfehler Raumtemperatur", 32: "Wasseraustrittstemperatur zu hoch (Heizen)", 36: "Kommunikationsfehler DC-Lüfterplatine",
-       40: "Wasseraustrittstemperatur zu niedrig (Kühlen)", 44: "Störung DC-Lüftermotor 1", 45: "Störung DC-Lüftermotor 2",
+       29: "Sensorfehler Raumtemperatur", 30: "Wasserdurchfluss zu hoch", 32: "Wasseraustrittstemperatur zu hoch (Heizen)", 36: "Kommunikationsfehler DC-Lüfterplatine",
+       33: "Kommunikationsfehler Smart Meter", 40: "Wasseraustrittstemperatur zu niedrig (Kühlen)", 44: "Störung DC-Lüftermotor 1", 45: "Störung DC-Lüftermotor 2",
        50: "Schutz gegen hohe Verdampfertemperatur", 51: "Kältemittel-Konzentration hoch (Leck!)", 56: "Primärstrom-Schutz",
        58: "Umgebungstemperatur unter unterer Grenze", 59: "VL/RL vertauscht oder 4-Wege-Ventil", 99: "Kommunikationsstörung Inverter"}
 _SENSOR = "Fühler: Unterbrechung oder Kurzschluss."
@@ -126,11 +137,11 @@ ERR_INFO = {**{k: _SENSOR for k in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 26, 29)},
 # Bit -> Fehlercode je Fehlerregister 4390..4393
 FAULT_BITS = (
     {b: b + 1 for b in range(16)},
-    dict(enumerate([17, 18, 99, 20, 21, 22, 23, 24, 56, 26, 27, 28, 29, 58, None, 32])),
-    {3: 36, 6: 59, 7: 40, 11: 44, 12: 45},
+    dict(enumerate([17, 18, 99, 20, 21, 22, 23, 24, 56, 26, 27, 28, 29, 58, 30, 32])),
+    {1: 33, 3: 36, 6: 59, 7: 40, 11: 44, 12: 45},
     {1: 50, 2: 51},
 )
-DRV = {0: "IPM-Fehler", 1: "Kompressor-Treiberfehler", 2: "Kompressor-Überstrom", 5: "IPM-Übertemperatur", 6: "PFC-Fehler",
+DRV = {0: "IPM-Fehler", 1: "Kompressor-Treiberfehler", 2: "Kompressor-Überstrom", 3: "Phasenausfall (nur 3-phasig)", 5: "IPM-Übertemperatur", 6: "PFC-Fehler",
        7: "DC-Überspannung", 8: "DC-Unterspannung", 9: "AC-Spannung außerhalb", 10: "AC-Überstrom",
        15: "Kommunikation Hauptplatine"}
 
@@ -142,6 +153,8 @@ CONF_STROM_LEISTUNG = "strom_leistung"  # Leistung in W/kW (optional, sonst U ×
 CONF_STROM_AMPERE = "strom_ampere"      # Strom in A (optional, ersetzt „Kompressor Strom“ im Dashboard)
 CONF_WAERME_QUELLE = "waerme_quelle"
 CONF_WAERME_ZAEHLER = "waerme_zaehler"  # Wärmemengenzähler in kWh/Wh/MWh
+START_FELDER = ("strom_monat", "strom_jahr", "waerme_monat", "waerme_jahr")  # im Formular mit „start_“ davor
+CONF_START = "start_werte"  # von Hand: bisherige kWh der eigenen Zähler, {Feld: [kWh, Zeitpunkt]}, gilt einmalig
 CONF_WAERME_LEISTUNG = "waerme_leistung"  # Wärmeleistung in W/kW (optional, sonst Durchfluss × Spreizung)
 CONF_ABTAU = "abtau_abziehen"            # Wärmeentzug beim Abtauen von der Wärme für COP/JAZ abziehen
 CONF_VERGLEICH = "wp_vergleich"         # in den Graphen zusätzlich die Werte der WP zeigen

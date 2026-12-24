@@ -18,7 +18,7 @@ from .const import BETRIEB, CONF_OUTDOOR_SENSOR, CONF_ROOM_SENSORS, DOMAIN, MODE
 from .coordinator import AvarmaCoordinator, period_key
 from .entity import AvarmaEntity
 from .guenstig import NAMEN as GS_NAMEN
-from .params import P, addr, id_name
+from .params import SW_1525, addr, id_name, tabelle
 
 T, F, V, A, H = (SensorDeviceClass.TEMPERATURE, SensorDeviceClass.FREQUENCY, SensorDeviceClass.VOLTAGE,
                  SensorDeviceClass.CURRENT, SensorDeviceClass.DURATION)
@@ -90,6 +90,18 @@ LIVE = [
     (5251, "e_ren_m", "Energie erneuerbar Monat (roh)", 0, 0.1, "kWh", 1, None, 1),
 ] + [(4628 + i, f"hist{i}", f"Fehlerspeicher {i + 1}", 0, 1, None, 0, None, 1) for i in range(8)]
 NAN_REGS = {4362, 4363, 4364, 4367, 4384}
+# Ab WP-Software 15.25 (Hofman-Tabelle V15.25): 4362/4363 Wasserdruck/Reserve statt EVI-Temperaturen, neue Werte 4617–4626
+NUR_BIS_1518 = {"evi_ein", "evi_aus"}
+LIVE_1525 = [
+    (4362, "wasserdruck", "Wasserdruck", 1, 0.1, "bar", 1, SensorDeviceClass.PRESSURE, 0),
+    (4617, "komp_lauf", "Kompressor läuft seit", 0, 1, "s", 0, H, 0),
+    (4618, "komp_steht", "Kompressor steht seit", 0, 1, "s", 0, H, 0),
+    (4623, "wp_energie", "Stromverbrauch laut WP", 0, 1, "kWh", 0, SensorDeviceClass.ENERGY, 0),
+    (4624, "wp_leistung", "Leistungsaufnahme laut WP", 0, 0.01, "kW", 2, SensorDeviceClass.POWER, 0),
+    (4625, "wp_cop_live", "COP aktuell laut WP", 0, 0.01, None, 2, None, 0),
+    (4626, "wp_cop_eer", "COP/EER laut WP", 0, 0.01, None, 2, None, 0),
+]
+NUR_AB_1525 = {x[1] for x in LIVE_1525}
 LIVE_P = {2, 3, 4, 5}
 NOT_MEASUREMENT = {"betriebsstd"}
 
@@ -108,7 +120,7 @@ class RegisterSensor(AvarmaEntity, SensorEntity):
     @property
     def native_value(self):
         raw = self.coordinator.s(self.reg) if self.signed else self.coordinator.u(self.reg)
-        if raw is None or (self.reg in NAN_REGS and raw == -32768):
+        if raw is None or ((self.reg in NAN_REGS or self.reg >= 8192) and raw == -32768):
             return None
         v = raw * self.scale
         return round(v, 2) if self.scale != 1 else int(v)
@@ -293,18 +305,23 @@ def _clock(c):
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     c: AvarmaCoordinator = hass.data[DOMAIN][entry.entry_id]
     ents: list[SensorEntity] = []
-    for reg, key, name, signed, sc, unit, prec, dclass, diag in LIVE:
+    neu = c.alt == SW_1525
+    for reg, key, name, signed, sc, unit, prec, dclass, diag in LIVE + (LIVE_1525 if neu else []):
+        if neu and key in NUR_BIS_1518:
+            continue
+        if neu and key == "raum_soll":
+            sc, prec = 0.1, 1  # ab 15.25 in 0,1 °C
         sclass = None
-        if unit and dclass != H and key not in NOT_MEASUREMENT:
+        if (unit or key.startswith("wp_cop")) and dclass != H and key not in NOT_MEASUREMENT:
             sclass = SensorStateClass.MEASUREMENT
-        if key in ("betriebsstd", "starts_wp", "abtau_anz"):
+        if key in ("betriebsstd", "starts_wp", "abtau_anz", "wp_energie"):
             sclass = SensorStateClass.TOTAL_INCREASING
         ents.append(RegisterSensor(c, key, name, reg, signed, sc, unit, prec, dclass, diag, sclass))
-    for p, sc, unit, mn, mx, lvl, grp, name, desc in P:
+    for p, sc, unit, mn, mx, lvl, grp, name, desc in tabelle(c.alt):
         if p in LIVE_P:
             continue
         prec = 2 if sc == 0.01 else (1 if sc == 0.1 else 0)
-        ent = RegisterSensor(c, f"p{p:03d}", f"P{p:02d} {name}", addr(p), True, sc, unit, prec, None, True)
+        ent = RegisterSensor(c, f"p{p:03d}", f"P{p:02d} {name}", addr(p, c.alt), True, sc, unit, prec, None, True)
         ent.pin(f"sensor.{slugify(f'WP P{p:02d} {id_name(p, name)}')}")  # Entity-ID bleibt beim früheren Namen
         ents.append(ent)
 
@@ -348,10 +365,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
              "cop_woche": ("week", lambda c: c.acc.get("e_waerme_week"), lambda c: c.acc.get("e_strom_week")),
              "cop_monat": ("month", lambda c: c.energy_month_display("waerme"), lambda c: c.energy_month_display("strom")),
              "jaz": ("year", lambda c: c.energy_year("waerme"), lambda c: c.energy_year("strom"))}
+    herkunft = {"waerme_monat_disp": ("waerme", "monat"), "strom_monat_disp": ("strom", "monat"),
+                "waerme_jahr_wp": ("waerme", "jahr"), "strom_jahr_wp": ("strom", "jahr")}
     for key, name, fn, unit, dclass, sclass, icon in calc:
         ent = CalcSensor(c, key, name, fn, unit, dclass, sclass, icon)
         if key in cop_p and c.abtau_abziehen:
             ent.attrs_fn = _cop_attrs(*cop_p[key])
+        if key in herkunft and c.ext(herkunft[key][0]):
+            ent.attrs_fn = lambda c, a=herkunft[key]: {"herkunft": c.zaehler_herkunft(*a)}
         if key in FIXED_IDS:
             ent.pin(FIXED_IDS[key])
         ents.append(ent)

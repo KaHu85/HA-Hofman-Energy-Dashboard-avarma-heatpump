@@ -235,3 +235,31 @@ Skalierung: Der Wert im Register ist *Anzeigewert ÷ Faktor* (z. B. Faktor 0,1 �
 | P132 | 8322 | Periode 4 Dauer | 1 | d | 1 … 15 | 5 | Benutzer (Code 99) |  |
 | P133 | 8323 | Periode 4 Start | 0,1 | °C | 10 … 60 | 50 | Benutzer (Code 99) |  |
 | P134 | 8324 | Periode 4 Ende | 0,1 | °C | 10 … 60 | 20 | Benutzer (Code 99) |  |
+
+## Abweichungen bei WP-Software 15.25
+
+Nach der Hofman-Tabelle V15.25, geprüft mit Display-Fotos und Diagnose-Downloads einer 15.25-Anlage (23.12.2026). Die Integration schaltet automatisch um (Register 4353). Alle anderen Parameter sind wie oben.
+
+| Nr | Register 15.25 | Name ab 15.25 | Faktor | Einheit | Bereich | Werk 9 kW | Stufe | Erklärung |
+|---|---|---|---|---|---|---|---|---|
+| P05 | 4101 | Raum-Soll | 0,1 | °C | 18 … 35 | 21 | Benutzer (Code 99) | Raum-Solltemperatur in 0,1 °C (ab 15.25, vorher ganze Grad). Nur mit Raumfühler/Thermostat (P67) wirksam. |
+| P18 | 8208 | Eingang K3: Funktion | 1 |  | 0 … 2 | 0 | Benutzer (Code 99) | 0 = Fern-Ein/Aus, 1 = Fern-Ein/Aus nur Warmwasser, 2 = Raumthermostat Ein/Aus. |
+| P34 | 6667 | Pumpe C1: Handbetrieb | 1 |  | 0 … 1 | 0 | nur Anzeige | 0 = aus, 1 = feste Drehzahl aus P66. Nur Anzeige (Testfunktion am Display). |
+| P65 | 8255 | Pumpe C2 Funktion | 1 |  | 0 … 4 | 0 | Benutzer (Code 99) | 0 = Zusatzpumpe, 1 = Heizkreispumpe, 2 = läuft immer, 3 = stoppt mit der WP, 4 = 15 min aus / 1 min an. |
+| P66 | 6668 | Pumpe C1: Handdrehzahl | 1 | % | 0 … 100 | 0 | nur Anzeige | Drehzahl der Pumpe C1 im Handbetrieb (P34). Nur Anzeige. |
+| P67 | 8257 | Raumthermostat | 1 |  | 0 … 2 | 0 | Benutzer (Code 99) | 0 = aus, 1 = eine Zone, 2 = zwei Zonen. |
+| P81 | 8271 | E1/E2 Funktion | 1 |  | 0 … 4 | 0 | Benutzer (Code 99) | 0 = Zusatzheizung, 1 = zweite Wärmequelle, 2 = WP + E-Heizung, 3 = WP + Kessel, 4 = dreistufige E-Heizung. |
+| P137 | 6673 | PFC-Schalter freigeben | 1 |  | 0 … 1 | 0 | nur Anzeige | Leistungsfaktorkorrektur (PFC) des Verdichterantriebs, 0/1. Nur Anzeige. |
+| P138 | 6674 | PFC-Schalter | 1 |  | 0 … 1 | 0 | nur Anzeige | Leistungsfaktorkorrektur (PFC) ein/aus, 0/1. Nur Anzeige. |
+| P139 | 8327 | EEV: Regeltakt | 1 | s | 0 … 120 | 60 | Techniker | Abstand der Regelschritte des Expansionsventils (Werksliste: „EEV valve adjustment time“). |
+| P140 | 8328 | EVI-Ventil: Regeltakt | 1 | s | 0 … 120 | 60 | Techniker | Abstand der Regelschritte des EVI-Ventils (Werksliste: „EVI valve adjustment time“). |
+| P141 | 8329 | EEV: nicht schließen über Hochdruck | 0,1 | bar | 0 … 120 | 27,5 | Techniker | Über diesem Hochdruck schließt das Expansionsventil nicht weiter (Werksliste: „High-pressure protection against valve closure“). |
+| P142 | 8330 | Ventilanpassung: Hochdruckschwelle 1 | 0,1 | bar | 0 … 120 | 29 | Techniker | Werksliste: „Valve adjustment high-pressure threshold 1“. |
+| P143 | 8331 | Ventilanpassung: Hochdruckschwelle 2 | 0,1 | bar | 0 … 120 | 29,5 | Techniker | Werksliste: „Valve adjustment high-pressure threshold 2“. |
+| P202 | 4865 | SG-Ready Heizen: Soll | 1 | °C | 0 … 75 | – | Benutzer (Code 99) | Heiz-Soll bei SG-Ready, 25–75 °C (0 = aus). Ab 15.25 nur noch ein Wert statt Empfehlung/Befehl. |
+| P204 | 4867 | SG-Ready Kühlen: Soll | 1 | °C | 0 … 25 | – | Benutzer (Code 99) | Kühl-Soll bei SG-Ready, 7–25 °C (0 = aus). |
+| P206 | 4869 | SG-Ready Warmwasser: Soll | 1 | °C | 0 … 70 | – | Benutzer (Code 99) | WW-Soll bei SG-Ready, 25–70 °C (0 = aus). |
+| P151 | 8341 | Smart Meter aktiv | 1 |  | 0 … 1 | 0 | Techniker | neu ab 15.25 |
+| P152 | 8342 | Smart Meter: Skalierungsfaktor | 1 | % | 30 … 60 | 40 | Techniker | neu ab 15.25 |
+
+Entfallen ab 15.25: P144 (Reserve), P203, P205, P207. Geänderte Werkswerte 9 kW: P139–P143 60 s / 60 s / 27,5 / 29,0 / 29,5 bar (von der ersten 15.25-Anlage, P139 laut Besitzer ab Werk 60 s), P52 26,8 bar, P92/P93 0 K, P94 0,5 K, P105 50 Hz, P136 10 °C.

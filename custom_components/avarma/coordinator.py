@@ -25,7 +25,7 @@ from .const import (
 from .modbus import AvarmaModbus, ModbusError
 from . import const as _const
 from . import guenstig as G
-from .params import P as PARAMS, addr
+from .params import ADDR_1525, P as PARAMS, SW_1525, addr
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,13 +34,14 @@ SLOW_BLOCKS = [  # (Intervall s, Blöcke)
     (900, [(8192, 60), (8252, 60), (8312, 29), (4864, 8)]),   # Parameter P00..P150, SG-Ready
     (300, [(5120, 60), (5180, 60), (5240, 60), (5300, 22)]),  # Energiezähler
     (600, [(6666, 1)]),                                       # Abtauung gesperrt
+    (900, [(8341, 2), (6667, 2), (6673, 2)]),                # ab 15.25: P151/P152, P34/P66, P137/P138 (ältere liefern 0)
 ]
 STORE_VERSION = 1
 SAVE_INTERVAL = 300  # s
 KOMP_DELAY_OFF = 45  # s, wie früher delay_off der Template-Binärsensors
 
 # Zähler, die beim ersten Start aus dem Recorder (alte Utility-Meter) übernommen werden
-ADDR_NAME = {addr(x[0]): f"P{x[0]:02d}" for x in PARAMS}
+ADDR_NAME = {addr(x[0]): f"P{x[0]:02d}" for x in PARAMS} | {r: f"P{p:02d}" for p, r in ADDR_1525.items() if r < 8327}
 ADDR_NAME.update({_const.REG_CLOCK_DATE: "Uhr", _const.REG_CLOCK_TIME: "Uhr", _const.REG_MODE: "Betriebsart",
                   _const.REG_ON: "Ein/Aus", _const.REG_FAULT_RESET: "Fehler-Reset",
                   _const.REG_FORCE_DEFROST: "Zwangsabtauung"})
@@ -203,12 +204,54 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         self._update_derived()
         return self.regs
 
-    async def async_write(self, addr: int, value: int, reread: tuple[int, int] | None = None, wer: str = "Hand") -> None:
+    alt = 0  # Gruppe der WP-Software, mit der Entitäten und Dashboard angelegt wurden (siehe ist_alt)
+
+    def ist_alt(self) -> int:
+        """Tabelle zur WP-Software: 0 = 15.17/15.18 (auch unbekannt), 1 = 15.16, 2 = älter, 3 = ab 15.19 (Tabelle 15.25)."""
         ver = self.u(_const.REG_WP_VERSION)
-        if addr in _const.SPERRE_NEU and (not ver or ver > _const.VERSION_BEKANNT):
-            raise HomeAssistantError(
-                f"{ADDR_NAME.get(addr, addr)} ist bei dieser WP-Software ({ver or 'unbekannt'}) gesperrt: Ab 15.25 hat das Register "
-                "eine andere Bedeutung. Bitte am Display der Wärmepumpe ändern.")
+        if not ver:
+            return 0
+        if ver > _const.VERSION_BEKANNT:
+            return SW_1525
+        return 0 if ver > _const.VERSION_ALT else 1 if ver == _const.VERSION_ALT else 2
+
+    @property
+    def software(self) -> str:
+        ver = self.u(_const.REG_WP_VERSION)
+        return f"{ver // 100}.{ver % 100:02d}" if ver else "unbekannt"
+
+    @property
+    def software_geprueft(self) -> bool:
+        return self.u(_const.REG_WP_VERSION) in _const.GEPRUEFT
+
+    def schreibsperre(self, reg: int) -> str | None:
+        """Grund, warum dieses Register bei der WP-Software nicht geschrieben wird, sonst None."""
+        from .params import addr, fehlt, nur_anzeige
+
+        ver, sw = self.u(_const.REG_WP_VERSION), self.software
+        name = ADDR_NAME.get(reg, reg)
+        gruppe = self.ist_alt()
+        if reg in {addr(p, self.alt) for p in fehlt(self.alt)}:
+            return f"{name} gibt es bei dieser WP-Software ({sw}) nicht, deshalb wird nichts geschrieben."
+        if reg in {addr(p, self.alt) for p in nur_anzeige(self.alt)}:
+            warum = "Der Parameter wird nur angezeigt."
+        elif reg in _const.AENDERT and (not ver or gruppe != self.alt):
+            warum = "Die WP-Software ist nicht bekannt oder hat gerade gewechselt."
+        elif reg in _const.AENDERT and ver not in _const.GEPRUEFT:
+            warum = "Diese WP-Software ist noch nicht geprüft, und die Bedeutung des Registers hat sich bei anderen Versionen geändert."
+        elif self.alt == 1 and reg == 8269:
+            warum = "Der erlaubte Bereich für das WLAN-Intervall ist nicht bekannt."
+        elif self.alt == 2 and reg in _const.SPERRE_ALT:
+            warum = "Für diese ältere Software ist die Bedeutung nicht bestätigt."
+        elif self.alt == 2 and reg in _const.SPERRE_1514:
+            warum = "Für diese ältere Software ist die Bedeutung nicht bekannt."
+        else:
+            return None
+        return f"{name} ist bei dieser WP-Software ({sw}) gesperrt: {warum} Bitte am Display der Wärmepumpe ändern."
+
+    async def async_write(self, addr: int, value: int, reread: tuple[int, int] | None = None, wer: str = "Hand") -> None:
+        if grund := self.schreibsperre(addr):
+            raise HomeAssistantError(grund)
         try:
             await self.client.write_register(addr, value)
             self.zaehle_schreiben(addr, wer)
@@ -428,6 +471,134 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
                         del x["monate"][k]
             if wp_sum is not None:
                 x["wp_sum"] = wp_sum
+            if "hist" not in x:
+                self._zaehler_hist_start(kind, cfg["e"], now)
+            if "hist" in x or not self._recorder_da:
+                self._startwerte(kind, x, now)
+
+    # -------- Vorgeschichte eigener Zähler (Langzeitstatistik von HA oder von Hand)
+    @property
+    def _recorder_da(self) -> bool:
+        return "recorder" in self.hass.config.components
+
+    def _wp_monate(self, kind: str) -> dict[str, float] | None:
+        """Abgeschlossene Monate des laufenden Jahres laut WP-Zähler."""
+        now, m0 = dt_util.now(), {"waerme": 5175, "strom": 5309}[kind]
+        raw = [self.regs.get(m0 + i) for i in range(now.month - 1)]
+        if None in raw:
+            return None
+        return {f"{now.year}-{i + 1:02d}": s16(v) / 10 * self._ef(kind) for i, v in enumerate(raw)}
+
+    def _zaehler_hist_start(self, kind: str, entity: str | list[str], now: datetime) -> None:
+        laeuft = self.__dict__.setdefault("_hist_naechst", {})
+        if not self._recorder_da or laeuft.get(kind, 0) > time.monotonic():
+            return
+        if self._wp_monate(kind) is None or self.energy_month_display(kind, True) is None:
+            return
+        laeuft[kind] = time.monotonic() + 600  # klappt es nicht (Datenbank, Monatswechsel): frühestens in 10 min wieder
+        self.hass.async_create_task(self._zaehler_hist(kind, entity, now))
+
+    async def _zaehler_hist(self, kind: str, entity: str | list[str], now: datetime) -> None:
+        from homeassistant.components.recorder import get_instance
+
+        from .zaehler import lesen
+
+        ids = entity if isinstance(entity, list) else [entity]
+        try:
+            erg = await get_instance(self.hass).async_add_executor_job(lesen, self.hass, ids, now)
+        except Exception:  # noqa: BLE001
+            _LOGGER.warning("Alte Werte des eigenen Zählers (%s) konnten nicht gelesen werden", kind, exc_info=True)
+            return
+        if self._zaehler_hist_setzen(kind, entity, erg):
+            self._save()
+            self.async_update_listeners()
+
+    def _zaehler_hist_setzen(self, kind: str, entity: str | list[str], erg: dict[str, Any] | None) -> bool:
+        """Monat, Jahr und Vormonate aus der HA-Statistik übernehmen; was davor fehlt, bleibt von der WP."""
+        now = dt_util.now()
+        x, wp = (self.acc.get("x") or {}).get(kind) or {}, self._wp_monate(kind)
+        mk = period_key("month", now)
+        if not x.get("aktiv") or x.get("entity") != entity or x["monat_key"] != mk or wp is None:
+            return False
+        if erg is None or mk not in erg["monate"]:
+            x["hist"] = {"ab": None, "jahr": now.year, "voll": []}
+            return True
+        ab, eigen = erg["ab"], erg["monate"]
+        # seit der letzten vollen Stunde bis jetzt
+        h = max((now - erg["ende"]).total_seconds() / 3600, 1.0)
+        rest = x["last"] - erg["stand"]
+        monat = eigen[mk] + (rest if 0 < rest <= 50 * h else 0.0)
+        if ab > f"{mk}-01":  # Zähler lief erst im laufenden Monat los: die Tage davor von der WP
+            d0 = {"waerme": 5144, "strom": 5278}[kind]
+            tage = [self.regs.get(d0 + i) for i in range(int(ab[8:10]) - 1)]
+            if None in tage:
+                return False
+            monat += sum(s16(v) for v in tage) / 10 * self._ef(kind)
+        voll = [k for k in wp if k in eigen and f"{k}-01" >= ab]
+        monate = x.setdefault("monate", {})
+        vor = {k: eigen[k] if k in voll else monate.get(k, v) for k, v in wp.items()}
+        for k in voll:
+            monate[k] = round(eigen[k], 2)
+        alt = x["monat"], x["jahr"]
+        x["monat"], x["jahr"] = round(monat, 4), round(sum(vor.values()) + monat, 4)
+        monate[mk] = round(monat, 2)
+        x["hist"] = {"ab": ab, "jahr": now.year, "voll": voll}
+        _LOGGER.info("Eigener Zähler (%s): Werte ab %s aus Home Assistant übernommen, Monat %.1f → %.1f kWh, Jahr %.1f → %.1f kWh",
+                     kind, ab, alt[0], x["monat"], alt[1], x["jahr"])
+        return True
+
+    def _startwerte(self, kind: str, x: dict, now: datetime) -> None:
+        """Von Hand eingetragene kWh (Optionen) einmal übernehmen, danach zählt der Zähler von dort weiter."""
+        start = self.entry.options.get(_const.CONF_START) or {}
+        fertig = self.acc.setdefault("x_start", {})
+        neu = {}
+        for feld in ("monat", "jahr"):
+            e = start.get(f"{kind}_{feld}")
+            if not e or fertig.get(f"{kind}_{feld}") == e[1]:
+                continue
+            key = period_key("month" if feld == "monat" else "year", dt_util.as_local(datetime.fromtimestamp(e[1], dt_util.UTC)))
+            if key != x[f"{feld}_key"]:
+                if key < x[f"{feld}_key"]:
+                    fertig[f"{kind}_{feld}"] = e[1]  # veraltet (Monat/Jahr schon vorbei)
+                continue
+            neu[feld] = float(e[0])
+            fertig[f"{kind}_{feld}"] = e[1]
+        if not neu:
+            return
+        if "monat" in neu:
+            x["jahr"] = round(x["jahr"] - x["monat"] + neu["monat"], 4)
+            x["monat"] = neu["monat"]
+            x.setdefault("monate", {})[x["monat_key"]] = round(x["monat"], 2)
+        if "jahr" in neu:
+            x["jahr"] = max(neu["jahr"], x["monat"])
+            # Rest auf die Vormonate verteilen (im Verhältnis der bisherigen Werte), damit „Einsparungen“ dazu passt
+            voll = (x.get("hist") or {}).get("voll") or []
+            monate = x.setdefault("monate", {})
+            vor = {k: monate.get(k, v) for k, v in (self._wp_monate(kind) or {}).items()}
+            frei = {k: v for k, v in vor.items() if k not in voll and v > 0}
+            rest = x["jahr"] - x["monat"] - sum(v for k, v in vor.items() if k in voll)
+            if frei and rest >= 0:
+                f = rest / sum(frei.values())
+                monate.update({k: round(v * f, 2) for k, v in frei.items()})
+        x["hand"] = {**(x.get("hand") or {}), **{f: x[f"{f}_key"] for f in neu}}
+        _LOGGER.info("Eigener Zähler (%s): Startwerte von Hand übernommen: %s", kind, neu)
+
+    def zaehler_herkunft(self, kind: str, feld: str) -> str | None:
+        """Woher Monat/Jahr beim eigenen Zähler stammen (Attribut und Hinweis im Dashboard)."""
+        x = (self.acc.get("x") or {}).get(kind) or {}
+        if not x.get("aktiv"):
+            return None
+        if (x.get("hand") or {}).get(feld) == x[f"{feld}_key"]:
+            return "von Hand eingetragen, ab dann eigener Zähler"
+        hist = x.get("hist") or {}
+        beginn = f"{x['jahr_key']}-01-01" if feld == "jahr" else f"{x['monat_key']}-01"
+        ab = hist.get("ab") or x.get("seit", "")[:10]
+        if ab <= beginn:
+            return "eigener Zähler"
+        if feld == "jahr" and hist.get("ab") and ab[8:10] != "01" and ab[:7] < x["monat_key"]:
+            j, m = int(ab[:4]), int(ab[5:7])  # angebrochener Vormonat kommt ganz von der WP
+            ab = f"{j + m // 12}-{m % 12 + 1:02d}-01"
+        return f"eigener Zähler ab {ab[8:10]}.{ab[5:7]}., davor Werte der Wärmepumpe"
 
     # ------------------------------------------------------------ Fehler
     def fault_list(self) -> list[str] | None:
@@ -1918,7 +2089,7 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
     def sg_ww(self) -> bool:
         """SG-Ready ist aktiv und hat ein eigenes Warmwasser-Soll (P206/P207) – dann nicht dazwischenfunken."""
         return bool(self.u(addr(201))) and bool(
-            self.u(addr(206)) or ((self.u(_const.REG_WP_VERSION) or 0) <= _const.VERSION_BEKANNT and self.u(addr(207))))
+            self.u(addr(206)) or (self.alt != SW_1525 and self.u(addr(207))))
 
     async def _gs_ww(self, anheben: bool) -> None:
         """Warmwasser-Soll (P04) in günstiger Zeit anheben und danach auf den vorherigen Wert zurückstellen."""
@@ -2510,9 +2681,11 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
         return m if m in MODELLE else MODELL_STANDARD
 
     def werk(self, p: int):
-        from .params import werk
+        from .params import WERK_1525, ersatz, fehlt, werk_sw
 
-        return werk(self.modell, p)
+        if p in fehlt(self.alt) or (p in ersatz(self.alt) and not (self.alt == SW_1525 and p in WERK_1525)):
+            return None  # Werkswert für diese WP-Software nicht bekannt
+        return werk_sw(self.modell, p, self.alt)
 
     @property
     def p45_max(self) -> int:

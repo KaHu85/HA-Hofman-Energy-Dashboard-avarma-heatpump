@@ -58,7 +58,9 @@ ein_btn = {"type": "button", "entity": E("switch_ein"), "name": "Wärmepumpe EIN
            "tap_action": {"action": "toggle", "confirmation": {"text": "Wärmepumpe wirklich ein- bzw. ausschalten?"}},
            "hold_action": {"action": "more-info"}}
 bedienung = {"type": "entities", "title": "Bedienung", "show_header_toggle": False, "entities": [
-    {"entity": E("switch_ein"), "name": "Wärmepumpe Ein/Aus"},
+    {"entity": E("switch_ein"), "name": "Wärmepumpe Ein/Aus", "type": "simple-entity",  # kein Kippschalter: nur mit Sicherheitsabfrage
+     "tap_action": {"action": "toggle", "confirmation": {"text": "Wärmepumpe wirklich ein- bzw. ausschalten?"}},
+     "hold_action": {"action": "more-info"}},
     {"entity": E("betriebsart"), "name": "Betriebsart"},
     {"entity": E("nachtmodus"), "name": "Nachtmodus"},
     {"entity": E("set_p002"), "name": "Vorlauf-Soll (P02)"},
@@ -179,6 +181,12 @@ def q(k, name, icon=None):  # Viertel-Kachel (4 pro Reihe)
 def sub(text): return {"type": "heading", "heading": text, "heading_style": "subtitle"}
 def w(t, cols): t = dict(t); t["grid_options"] = {"columns": cols, **({"rows": 2} if t["type"] != "tile" else {})}; return t
 # Jetzt: gleiche Reihenfolge wie darunter (Wärme, Strom … COP), COP rechtsbündig unter den anderen COP-Kacheln
+# Nur mit eigenem Zähler sichtbar (leerer Text = Karte ausgeblendet): woher Monat und Jahr stammen
+en_herkunft = full({"type": "markdown", "text_only": True, "show_empty": False, "content":
+  "{% set ns = namespace(z=[]) %}{% for n, e in [('Wärme Monat', '" + E("waerme_monat_disp") + "'), ('Strom Monat', '" + E("strom_monat_disp") + "'), ('Wärme Jahr', '"
+  + E("waerme_jahr_wp") + "'), ('Strom Jahr', '" + E("strom_jahr_wp") + "')] %}{% set h = state_attr(e, 'herkunft') %}"
+  "{% if h and h != 'eigener Zähler' %}{% set ns.z = ns.z + [n ~ ': ' ~ h] %}{% endif %}{% endfor %}"
+  "{% if ns.z %}<small>{{ ns.z | join('<br>') }}</small>{% endif %}"})
 en_tiles = [sub("Jetzt"), w(q("waermeleistung","Wärmeleistung","mdi:fire"), 5), w(q("leistung_el","Stromaufnahme","mdi:flash"), 4),
             q("cop_aktuell","COP jetzt"),
             sub("Heute"), q("waerme_heute","Wärme","mdi:fire"), q("strom_heute","Strom","mdi:flash"),
@@ -189,6 +197,7 @@ en_tiles = [sub("Jetzt"), w(q("waermeleistung","Wärmeleistung","mdi:fire"), 5),
             q("ren_monat_disp","Erneuerbar","mdi:leaf"), nur_abtau(q("cop_monat","COP"), "COP"),
             sub("Jahr"), q("waerme_jahr_wp","Wärme","mdi:fire"), q("strom_jahr_wp","Strom","mdi:flash"),
             q("ren_jahr_wp","Erneuerbar","mdi:leaf"), nur_abtau(q("jaz","JAZ"), "JAZ"),
+            en_herkunft,
             nur_abtau(sub("Wärmeentzug durch Abtauen (in COP/JAZ abgezogen)")),
             nur_abtau(q("abtau_waerme_heute","Heute","mdi:snowflake-melt")), nur_abtau(q("abtau_waerme_woche","Woche","mdi:snowflake-melt")),
             nur_abtau(q("abtau_waerme_monat","Monat","mdi:snowflake-melt")), nur_abtau(q("abtau_waerme_jahr","Jahr","mdi:snowflake-melt")),
@@ -611,7 +620,7 @@ v_kk = {"title": "Kältekreis", "path": "kaeltekreis", "icon": "mdi:snowflake-th
     {"type": "grid", "column_span": 3, "cards": [H2("Verlauf 24 h"), kk_hist, kk_temps, kk_roh]},
     {"type": "grid", "column_span": 3, "cards": [H2("Genaue Aufzeichnung Überhitzung / Unterkühlung")] + kk_genau}]}
 diag = {"type": "entities", "title": "Rohwerte / noch nicht zugeordnet", "entities": [E(k) for k in
-        ["status_roh","ausgaenge","eingaenge","modus_roh","ein_aus","modus_wahl","fehler0","fehler1","fehler2","fehler3","fehler_drv0","fehler_drv1","fehler_drv2","freqlimit","abtau_gesperrt","abtau_erzw","evi_ein","evi_aus","evi_diff","evi_eev","diff_hk","luefter2","t6","verdampfer_temp","kondensator_temp","soll_ww_calc","otc","pumpe_pwm","pumpe_c2","phasenstrom","sw_pcb","sw_hmi","uhr_datum","uhr_zeit"] + [f"hist{i}" for i in range(8)] + ["out_%d" % b for b in (0,1,3,4,5,6,7,8,9)] + ["stat_%d" % b for b in (3,4,8,9,10,11)]]}
+        ["status_roh","ausgaenge","eingaenge","modus_roh","ein_aus","modus_wahl","fehler0","fehler1","fehler2","fehler3","fehler_drv0","fehler_drv1","fehler_drv2","freqlimit","abtau_gesperrt","abtau_erzw","evi_ein","evi_aus","wasserdruck","komp_lauf","komp_steht","wp_energie","wp_leistung","wp_cop_live","wp_cop_eer","evi_diff","evi_eev","diff_hk","luefter2","t6","verdampfer_temp","kondensator_temp","soll_ww_calc","otc","pumpe_pwm","pumpe_c2","phasenstrom","sw_pcb","sw_hmi","uhr_datum","uhr_zeit"] + [f"hist{i}" for i in range(8)] + ["out_%d" % b for b in (0,1,3,4,5,6,7,8,9)] + ["stat_%d" % b for b in (3,4,8,9,10,11)]]}
 schreib = {"type": "markdown", "title": "Schreibvorgänge in die Wärmepumpe", "content":
     "{% set sw = states['sensor.wp_schreibvorgange_heute'] %}{% if sw and sw.attributes.gesamt is defined %}{% set a = sw.attributes %}"
     "**Heute:** {{ sw.state }} · **gesamt:** {{ a.gesamt }} seit {{ a.seit }}\n\n"

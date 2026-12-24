@@ -61,20 +61,30 @@
         "sections": {
           "zaehler": {
             "name": "Eigene Zähler (Strom, Wärmemenge)",
-            "description": "Ohne eigene Zähler rechnet die Integration mit den Werten der Wärmepumpe (Stromzähler der WP, Wärme aus Durchfluss × Spreizung). Mit einem eigenen Zähler (z. B. Shelly EM, geeichter Zähler über Modbus oder Infrarot-Lesekopf, Wärmemengenzähler) rechnen alle Seiten, COP, JAZ, PV-Anteil und Einsparungen mit diesem. Beim Umstellen übernimmt er die bisherigen Werte von heute, Monat und Jahr der WP und zählt ab dann selbst weiter. Die Spannung für U × I kann statt des (oft zu niedrigen) internen Werts der WP von einem eigenen Sensor oder als fester Wert kommen; die kWh der WP werden dann ab dem nächsten Tag im selben Verhältnis korrigiert.",
+            "description": "Ohne eigene Zähler rechnet die Integration mit den Werten der Wärmepumpe (Stromzähler der WP, Wärme aus Durchfluss × Spreizung). Mit einem eigenen Zähler (z. B. Shelly EM, geeichter Zähler über Modbus oder Infrarot-Lesekopf, Wärmemengenzähler) rechnen alle Seiten, COP, JAZ, PV-Anteil und Einsparungen mit diesem. War der Zähler schon vorher in Home Assistant, werden Monat und Jahr automatisch aus dessen Langzeitstatistik übernommen; die Zeit davor kommt von der WP. Fehlt die Vorgeschichte, die bisherigen kWh (bis heute) in die Felder „dieser Monat / dieses Jahr bisher“ eintragen – sie gelten einmal ab dem Speichern und sind danach wieder leer. Die Spannung für U × I kann statt des (oft zu niedrigen) internen Werts der WP von einem eigenen Sensor oder als fester Wert kommen; die kWh der WP werden dann ab dem nächsten Tag im selben Verhältnis korrigiert.",
             "data": {
               "strom_quelle": "Strom: rechnen mit",
               "strom_zaehler": "Strom: eigener Zähler (Zählerstand in kWh oder Wh; mehrere werden addiert, z. B. die drei Phasen eines Shelly 3EM – bei einphasiger WP nur die Phase der WP)",
               "strom_leistung": "Strom: eigene Leistung (W, optional – mehrere werden addiert, bei einphasiger WP nur die Phase der WP; sonst U × I der WP)",
               "strom_ampere": "Strom: eigene Stromstärke (A, optional; mehrere, z. B. drei Phasen, werden gemittelt – bei einphasiger WP nur die Phase der WP; ersetzt „Kompressor Strom“ im Dashboard)",
+              "start_strom_monat": "Strom: dieser Monat bisher",
+              "start_strom_jahr": "Strom: dieses Jahr bisher",
               "waerme_quelle": "Wärme: rechnen mit",
               "waerme_zaehler": "Wärme: Wärmemengenzähler (Zählerstand in kWh, Wh oder MWh)",
               "waerme_leistung": "Wärme: Wärmeleistung des Zählers (W/kW, optional – sonst Durchfluss × Spreizung der WP)",
+              "start_waerme_monat": "Wärme: dieser Monat bisher",
+              "start_waerme_jahr": "Wärme: dieses Jahr bisher",
               "wp_vergleich": "In den Graphen (Energie pro Tag, Leistung, Strom) zusätzlich die Werte der WP zeigen",
               "spannung_quelle": "Spannung für U × I",
               "spannung_sensor": "Spannung: eigener Sensor (V, z. B. Shelly oder Zähler; bei 3-phasig die Phasenspannung ≈ 230 V, mehrere Phasen werden gemittelt – bei einphasiger WP nur die Phase der WP)",
               "spannung_wert": "Spannung: fester Wert (V)",
               "abtau_abziehen": "Wärme: Wärmeentzug beim Abtauen gegenrechnen (ehrlicher COP/JAZ) – beim Abtauen holt sich die WP Wärme aus dem Heizwasser, die sie danach wieder nachheizen muss. Der Wärmezähler der WP (und die meisten Wärmemengenzähler) zählen nur vorwärts. Mit Haken wird dieser Entzug (Durchfluss × Spreizung, wenn negativ) von der Wärme für COP und JAZ abgezogen und auf „Takte & Energie“ angezeigt"
+            },
+            "data_description": {
+              "start_strom_monat": "Optional: kWh laut eigenem Zähler bis heute. Leer lassen, wenn der Zähler schon länger in Home Assistant ist – dann werden die alten Werte automatisch übernommen.",
+              "start_strom_jahr": "Optional: kWh laut eigenem Zähler bis heute. Leer lassen, wenn der Zähler schon länger in Home Assistant ist – dann werden die alten Werte automatisch übernommen.",
+              "start_waerme_monat": "Optional: kWh laut eigenem Zähler bis heute. Leer lassen, wenn der Zähler schon länger in Home Assistant ist – dann werden die alten Werte automatisch übernommen.",
+              "start_waerme_jahr": "Optional: kWh laut eigenem Zähler bis heute. Leer lassen, wenn der Zähler schon länger in Home Assistant ist – dann werden die alten Werte automatisch übernommen."
             }
           }
         }
@@ -84,7 +94,9 @@
       "uz_code_noetig": "Die Übergangszeit ist eingeschaltet. Ohne Techniker-Code könnte sie die Normalwerte nicht zurückschreiben – bitte zuerst auf der Seite „Übergangszeit“ ausschalten (und warten, bis „Normalwerte – alle Werte passen“ steht).",
       "fuehler_selten": "Raumfühler meldet sich zu selten für die Regelung: {fuehler}. Bitte entfernen und einen Fühler wählen, der mindestens alle 4 Stunden einen Wert schickt.",
       "zaehler_noetig": "Eigene Zähler: Für „eigener Zähler“ bitte einen Zähler auswählen.",
-      "spannung_noetig": "Spannung: Für „eigener Sensor“ bitte einen Spannungssensor auswählen."
+      "spannung_noetig": "Spannung: Für „eigener Sensor“ bitte einen Spannungssensor auswählen.",
+      "start_ohne_zaehler": "Bisherige kWh gehen nur zusammen mit „eigener Zähler“. Bitte dort umstellen oder die Felder leeren.",
+      "start_monat_jahr": "Bisherige kWh: Der Monat kann nicht größer sein als das Jahr."
     }
   },
   "selector": {

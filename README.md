@@ -19,9 +19,30 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 
 > ⚠️ **Getestet nur an meiner Avarma 9 kW, Version 3 (V03).** Ältere Modelle (V01/V02) und andere Leistungsgrößen können leicht abweichen – bei den Wertebereichen einzelner Parameter (z. B. Raum-Soll, Heizkurve, Druckwerte bar statt MPa, E-Heizung, Estrichtrocknung, Heizgrenze) sind Unterschiede zur Anleitung von 2024 belegt, und höhere Parameter (ab P116) sowie Zusatzregister gibt es bei älteren Ständen eventuell nicht. **Vergleiche vor dem ersten Ändern alle Parameter mit dem Original-Display deiner Wärmepumpe** (Nummer, Bedeutung, Wert und Bereich). Stimmt etwas nicht überein, dort nichts schreiben – falsche Werte können die Wärmepumpe beschädigen.
 >
+> **WP-Software:** Die Integration erkennt die Software der Platine selbst (Register 4353, alle 10 s) und legt Parameter, Sensoren und Dashboard passend an. Auswählen muss man nichts. Geprüft sind **15.14, 15.16, 15.18 und 15.25**. Nach einem Update der WP lädt sich die Integration nach 2 Minuten selbst neu. Bei einer noch nicht geprüften Version erscheint eine Meldung in Home Assistant; Parameter, deren Bedeutung sich zwischen den Versionen geändert hat, sind dann gesperrt (bitte am Display ändern). Damit auch deine Version sauber eingebaut werden kann, schick bitte einen Diagnose-Download an **github.kahu85@gmail.com**.
+>
 > Andere Leistungsgrößen und Softwarestände sollten mit demselben Regler ähnlich funktionieren, sind aber **nicht getestet**. Deine Werte siehst du nach der Installation im Dashboard unter **Diagnose** („WP Software Platine“). Über Rückmeldungen mit Modell und Softwarestand freue ich mich.
 
 > 🤖 **Komplett mit [Claude](https://claude.ai) (Anthropic) erstellt.** Registeranalyse, Home-Assistant-Integration, Dashboard, Display-Nachbau, Parameterliste und diese Anleitung sind im Dialog mit Claude entstanden. Getestet und abgeglichen an der echten Anlage.
+
+### Neu in 1.4.1
+
+- **WP-Software 15.25 wird unterstützt** (geprüft mit Display-Fotos und Downloads einer echten 15.25-Anlage). Die Parameter werden mit der dort gültigen Bedeutung, Einheit und Werkswert angezeigt und geschrieben, u. a.:
+  - P05 Raum-Soll in 0,1 °C
+  - P18 Funktion Eingang K3
+  - P65/P67/P81 mit neuen Auswahlwerten
+  - P139 EEV-Regeltakt, P140 EVI-Regeltakt, P141–P143 Hochdruckschwellen (bis 15.18 waren das an derselben Stelle Resonanzfrequenzen)
+  - P151/P152 Smart Meter neu
+  - P144, P203, P205 und P207 entfallen
+  - P34/P66 (Pumpe C1) und P137/P138 (PFC) liegen auf anderen Registern und werden nur angezeigt
+
+  Neue Sensoren ab 15.25: Leistungsaufnahme, COP und Stromverbrauch laut WP, Kompressor läuft/steht seit und Wasserdruck. Die EVI-Temperaturen gibt es dort nicht mehr. Neue Fehlercodes E30 (Durchfluss zu hoch) und E33 (Smart Meter).
+- **Ältere WP-Software:** Bei 15.16 haben P74–P79 eine andere Bedeutung (EVI-Ventil, WLAN-Intervall). Sie werden passend angezeigt, P74–P78 sind dort einstellbar. Bei 15.14 und älter sind Parameter ausgeblendet oder gesperrt, die es dort nicht gibt.
+- **Unbekannte oder neue WP-Software:** Meldung in Home Assistant mit der Bitte um einen Diagnose-Download. Bis die Version geprüft ist, sind alle Parameter gesperrt, deren Bedeutung sich zwischen den Versionen schon geändert hat. Meldet die Platine gar keine Version, gilt dasselbe.
+- **Nach einem WP-Update** lädt sich die Integration selbst neu. Parameter und Sensoren, die es bei der neuen Version nicht gibt, werden entfernt, das Dashboard passt sich an.
+- **Diagnose-Download erweitert:** oben steht, wohin und mit welchen Angaben man ihn schicken kann. Dazu kommen je Parameter Einheit, Bereich und eine eventuelle Schreibsperre sowie ein Lese-Scan der Register rund um die bekannten Bereiche, damit neue Register künftiger Versionen gleich sichtbar sind.
+- **Eigene Zähler mit Vorgeschichte:** Monat, Jahr und Vormonate kommen aus der Langzeitstatistik des gewählten Zählers, was davor fehlt, von der WP. Ohne Statistik lassen sich die bisherigen kWh einmalig von Hand eintragen (Optionen → Eigene Zähler).
+- **Ein/Aus** in der Karte „Bedienung“ nur noch mit Sicherheitsabfrage.
 
 ### Neu in 1.4.0
 
@@ -33,7 +54,7 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 - **Takte & Energie:** Die drei Spalten sind gleichmäßiger gefüllt, „Heute je Stunde“ nutzt die volle Breite.
 - **Kältemittel-Alarm entfernt.** Laut Registertabelle von Hofman sind die Register 4617/4618 ab WP-Software 15.25 keine Kältemittelwerte mehr, sondern Laufzeitzähler des Kompressors. Daher kamen die falschen Alarme, auch 1.3.9 konnte noch einen auslösen. Die Erkennung ist ab Werk bei allen Modellen aus (P145 = 0), deshalb entfallen Alarm, Push-Nachricht, Kacheln und die vier Kältemittel-Entitäten bei allen Softwareständen. Wer sie in eigenen Automationen nutzt, bitte dort entfernen. Meldet die WP selbst E51, steht das weiter in der Fehlerliste.
 - **Diagnose-Download:** Einstellungen → Geräte & Dienste → Avarma → drei Punkte → „Diagnose herunterladen“. Enthalten sind alle Register, alle Parameter mit Werkswert, Kältekreis, Füllmengen-Einschätzung, Regelung, Tageswerte, Fehlerspeicher und 48 h Verlauf je Minute. IP-Adresse, Techniker-Code, Push-Ziel und Sensornamen sind nicht enthalten. Home Assistant selbst schreibt allgemeine Angaben dazu (HA-Version, Zeitzone, Liste der installierten HACS-Integrationen).
-- **Schreibsperre bei WP-Software über 15.18:** P05 und P137–P144 (Register 8327–8334) haben ab 15.25 eine andere Bedeutung oder Einheit. Die Integration schreibt sie dort nicht mehr, bitte am Display ändern. Angezeigte Namen und Werte dieser Parameter stimmen bei 15.25 noch nicht.
+- **Schreibsperre bei WP-Software über 15.18:** P05 und P137–P144 (Register 8327–8334) haben ab 15.25 eine andere Bedeutung oder Einheit. Die Integration schreibt sie dort nicht mehr, bitte am Display ändern. (Ab 1.4.1 ist 15.25 vollständig eingebaut.)
 - **Unterkühlung:** Die Ampel nutzt jetzt denselben Richtbereich wie die Füllmengen-Einschätzung (2–10 K, vorher 1–10 K). Eine kleine Unterkühlung allein ist noch kein Kältemittelmangel.
 
 ### Neu in 1.3.9

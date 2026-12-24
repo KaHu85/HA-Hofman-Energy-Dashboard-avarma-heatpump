@@ -11,11 +11,11 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from homeassistant.util import slugify
 
-from .const import DOMAIN
+from .const import DOMAIN, REG_WP_VERSION
 from .einsparung import HAUS, PRICES
 from .entity import AvarmaEntity
 from .guenstig import ZAHLEN
-from .params import P, addr, id_name
+from .params import P, addr, ersatz, fehlt, id_name, tabelle
 
 
 class ParamNumber(AvarmaEntity, NumberEntity):
@@ -24,18 +24,25 @@ class ParamNumber(AvarmaEntity, NumberEntity):
     def __init__(self, c, p, scale, unit, mn, mx, lvl, name, desc) -> None:
         super().__init__(c, f"set_p{p:03d}", f"Set P{p:02d} {name}")
         self.pin(f"number.{slugify(f'WP Set P{p:02d} {id_name(p, name)}')}")  # Entity-ID bleibt beim früheren Namen
-        self.p, self.scale, self.lvl, self.pname, self.reg = p, scale, lvl, name, addr(p)
+        self.p, self.scale, self.lvl, self.pname, self.reg = p, scale, lvl, name, addr(p, c.alt)
         self._attr_native_min_value, self._attr_native_max_value, self._attr_native_step = mn, mx, scale
         self._attr_native_unit_of_measurement = unit
         w = c.werk(p)
         self._attr_extra_state_attributes = {"parameter": f"P{p:02d}", "stufe": "Techniker" if lvl == "T" else "Benutzer",
                                              "erklaerung": desc, "modell": c.modell,
                                              "werkseinstellung": None if w is None else round(w, 2)}
+        if w is None and (p in ersatz(c.alt) or p in fehlt(c.alt)):
+            del self._attr_extra_state_attributes["werkseinstellung"]  # nicht bekannt (None hieße „aus“)
+
+    @property
+    def extra_state_attributes(self):
+        grund = self.coordinator.schreibsperre(self.reg) if self.coordinator.u(REG_WP_VERSION) else None
+        return {**self._attr_extra_state_attributes, "gesperrt": grund} if grund else self._attr_extra_state_attributes
 
     @property
     def native_value(self):
         v = self.coordinator.s(self.reg)
-        return None if v is None else round(v * self.scale, 2)
+        return None if v is None or v == -32768 else round(v * self.scale, 2)
 
     async def async_set_native_value(self, value: float) -> None:
         self.coordinator.check_unlocked(self.lvl, f"P{self.p:02d}")
@@ -200,7 +207,7 @@ def _uz_numbers(c) -> list:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     c = hass.data[DOMAIN][entry.entry_id]
     add([ParamNumber(c, p, sc, u, mn, mx, lvl, name, desc)
-         for p, sc, u, mn, mx, lvl, grp, name, desc in P if lvl != "X"]
+         for p, sc, u, mn, mx, lvl, grp, name, desc in tabelle(c.alt) if lvl != "X"]
         + [PriceNumber(c, k, n, u, mx, st) for k, n, u, mx, st, _d in PRICES]
         + [PriceNumber(c, k, n, u, mx, st, mn, prefix="") for k, n, u, mn, mx, st, _d in HAUS]
         + [RegelSollNumber(c, "regelung_raum_soll", "Regelung Raum-Soll", "soll", 22.0, 15, 26, 0.1, "°C", "mdi:home-thermometer"),
