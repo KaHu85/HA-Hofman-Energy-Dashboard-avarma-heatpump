@@ -19,7 +19,7 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 
 > ⚠️ **Getestet nur an meiner Avarma 9 kW, Version 3 (V03).** Ältere Modelle (V01/V02) und andere Leistungsgrößen können leicht abweichen – bei den Wertebereichen einzelner Parameter (z. B. Raum-Soll, Heizkurve, Druckwerte bar statt MPa, E-Heizung, Estrichtrocknung, Heizgrenze) sind Unterschiede zur Anleitung von 2024 belegt, und höhere Parameter (ab P116) sowie Zusatzregister gibt es bei älteren Ständen eventuell nicht. **Vergleiche vor dem ersten Ändern alle Parameter mit dem Original-Display deiner Wärmepumpe** (Nummer, Bedeutung, Wert und Bereich). Stimmt etwas nicht überein, dort nichts schreiben – falsche Werte können die Wärmepumpe beschädigen.
 >
-> **WP-Software:** Die Integration erkennt die Software der Platine selbst (Register 4353, alle 10 s) und legt Parameter, Sensoren und Dashboard passend an. Auswählen muss man nichts. Geprüft sind **15.14, 15.16, 15.18 und 15.25**. Nach einem Update der WP lädt sich die Integration nach 2 Minuten selbst neu. Bei einer noch nicht geprüften Version erscheint eine Meldung in Home Assistant; Parameter, deren Bedeutung sich zwischen den Versionen geändert hat, sind dann gesperrt (bitte am Display ändern). Damit auch deine Version sauber eingebaut werden kann, schick bitte einen Diagnose-Download an **github.kahu85@gmail.com**.
+> **WP-Software:** Die Integration erkennt die Software der Platine selbst (Register 4353, alle 10 s) und legt Parameter, Sensoren und Dashboard passend an. Auswählen muss man nichts. Geprüft sind **15.14, 15.16, 15.18, 15.25 und 15.26** (15.19 nutzt die 15.18-Tabelle, 15.26 die 15.25-Tabelle). Nach einem Update der WP lädt sich die Integration nach 2 Minuten selbst neu. Bei einer noch nicht geprüften Version erscheint eine Meldung in Home Assistant; Parameter, deren Bedeutung sich zwischen den Versionen geändert hat, sind dann gesperrt (bitte am Display ändern). Damit auch deine Version sauber eingebaut werden kann, schick bitte einen Diagnose-Download an **github.kahu85@gmail.com**.
 >
 > Andere Leistungsgrößen und Softwarestände sollten mit demselben Regler ähnlich funktionieren, sind aber **nicht getestet**. Deine Werte siehst du nach der Installation im Dashboard unter **Diagnose** („WP Software Platine“). Über Rückmeldungen mit Modell und Softwarestand freue ich mich.
 
@@ -31,8 +31,17 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
   - **Wärmer/Kälter mit Halten:** ein kurzer Druck verstellt einen kleinen Schritt, Halten rampt zügig weiter (mit Live-Vorschau des neuen Ziels) und übernimmt den Wert beim Loslassen.
   - **Passt sich der Anlage an:** Mit Raumfühler folgt die Seite der Raumtemperatur (eigene Regelung). Ohne Raumfühler zeigt sie je nach Betriebsart die **Heizkurve** (witterungsgeführt, P19) oder den **Vorlauf** (feste Vorlauftemperatur) – die Knöpfe verstellen dann automatisch die passende Stellgröße (Verschiebung P09 bzw. P02).
 - **Heiz-Boost:** ein Knopf hebt die Heizung sofort an (Taktschutz bleibt gewahrt, höchstens 3× in 15 Min). Im raumgeführten Betrieb baut die eigene Regelung den Schub selbst wieder ab; im witterungsgeführten Betrieb senkt ihn ein Timer über eine **einstellbare Dauer (1–12 h, Standard 4 h)** langsam linear zurück. Die Karte zeigt, wie lange der Boost noch wirkt und wie viele Boosts im 15-Minuten-Fenster noch frei sind.
+- **WP-Software 15.26 wird unterstützt** (geprüft mit Diagnose-Download und der Hersteller-Werksparameterliste einer echten Anlage; nutzt dieselbe Parametertabelle wie 15.25). Auch **15.19** ist eingebaut – es hat laut Forum dieselben Parameter wie 15.18.
 - **Seite „Regelung" heißt jetzt „Eigene Regelung".**
 - **Fehlerbehebung:** Eine negative Heizkurven-Verschiebung (P09) wurde in der Anzeige falsch dargestellt (z. B. −6558,6 statt −5,0). Betraf nur die Anzeige – der an die Wärmepumpe geschriebene Wert war korrekt.
+
+Die neue Seite „Minimalistische Regelung":
+
+| Übersicht (Reiter zugeklappt) | Ziel groß & Heiz-Boost |
+|---|---|
+| ![Minimalistische Regelung – Übersicht](docs/images/board-minimalistik-uebersicht.png) | ![Ziel groß, Heiz-Boost mit Reststatus](docs/images/board-minimalistik-ziel-boost.png) |
+| **Heizung & Status (mit Außen-Verlauf)** | **Infos zur Regelung (Klartext)** |
+| ![Heizung & Status mit Außen-Verlauf](docs/images/board-minimalistik-heizung-status.png) | ![Infos zur Regelung im Klartext](docs/images/board-minimalistik-infos.png) |
 
 ### Neu in 1.4.1
 
