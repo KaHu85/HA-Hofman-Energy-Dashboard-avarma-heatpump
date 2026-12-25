@@ -255,7 +255,7 @@ FEHLT_1514 = (148, 149, 150, 151, 152)
 _N25 = " Gilt für WP-Software 15.25."
 P_1525 = {r[0]: r for r in [
     (5, 0.1, '°C', 18, 35, 'U', G_HEIZ, 'Raum-Soll', 'Raum-Solltemperatur in 0,1 °C (ab 15.25, vorher ganze Grad). Nur mit Raumfühler/Thermostat (P67) wirksam.' + _N25),
-    (18, 1, None, 0, 2, 'U', G_SYS, 'Eingang K3: Funktion', '0 = Fern-Ein/Aus, 1 = Fern-Ein/Aus nur Warmwasser, 2 = Raumthermostat Ein/Aus.' + _N25),
+    (18, 1, None, 0, 1, 'U', G_SYS, 'Reserve', 'Laut 15.26-Werksliste Reserve ohne Funktion (0/1). ⚠️ Modbus-Protokoll nennt hier „DHW AU function“, ältere Handbücher „Eingang K3“ (Fern-Ein/Aus bzw. Raumthermostat); beim Nutzer steht 1.' + _N25),
     (34, 1, None, 0, 1, 'X', G_PUMPE, 'Pumpe C1: Handbetrieb', '0 = aus, 1 = feste Drehzahl aus P66. Nur Anzeige (Testfunktion am Display).' + _N25),
     (65, 1, None, 0, 4, 'U', G_PUMPE, 'Pumpe C2 Funktion', '0 = Zusatzpumpe, 1 = Heizkreispumpe, 2 = läuft immer, 3 = stoppt mit der WP, 4 = 15 min aus / 1 min an.' + _N25),
     (66, 1, '%', 0, 100, 'X', G_PUMPE, 'Pumpe C1: Handdrehzahl', 'Drehzahl der Pumpe C1 im Handbetrieb (P34). Nur Anzeige.' + _N25),
@@ -263,11 +263,11 @@ P_1525 = {r[0]: r for r in [
     (81, 1, None, 0, 4, 'U', G_EHZ, 'E1/E2 Funktion', '0 = Zusatzheizung, 1 = zweite Wärmequelle, 2 = WP + E-Heizung, 3 = WP + Kessel, 4 = dreistufige E-Heizung.' + _N25),
     (137, 1, None, 0, 1, 'X', G_KOMP, 'PFC-Schalter freigeben', 'Leistungsfaktorkorrektur (PFC) des Verdichterantriebs, 0/1. Nur Anzeige.' + _N25),
     (138, 1, None, 0, 1, 'X', G_KOMP, 'PFC-Schalter', 'Leistungsfaktorkorrektur (PFC) ein/aus, 0/1. Nur Anzeige.' + _N25),
-    (139, 1, 's', 0, 120, 'T', G_EEV, 'EEV: Regeltakt', 'Abstand der Regelschritte des Expansionsventils (Werksliste: „EEV valve adjustment time“).' + _N25),
-    (140, 1, 's', 0, 120, 'T', G_EEV, 'EVI-Ventil: Regeltakt', 'Abstand der Regelschritte des EVI-Ventils (Werksliste: „EVI valve adjustment time“).' + _N25),
-    (141, 0.1, 'bar', 0, 120, 'T', G_EEV, 'EEV: nicht schließen über Hochdruck', 'Über diesem Hochdruck schließt das Expansionsventil nicht weiter (Werksliste: „High-pressure protection against valve closure“).' + _N25),
-    (142, 0.1, 'bar', 0, 120, 'T', G_EEV, 'Ventilanpassung: Hochdruckschwelle 1', 'Werksliste: „Valve adjustment high-pressure threshold 1“.' + _N25),
-    (143, 0.1, 'bar', 0, 120, 'T', G_EEV, 'Ventilanpassung: Hochdruckschwelle 2', 'Werksliste: „Valve adjustment high-pressure threshold 2“.' + _N25),
+    (139, 1, 's', 0, 600, 'T', G_EEV, 'EEV: Regeltakt', 'Abstand der Regelschritte des Expansionsventils (Werksliste: „EEV valve adjustment time“).' + _N25),
+    (140, 1, 's', 0, 600, 'T', G_EEV, 'EVI-Ventil: Regeltakt', 'Abstand der Regelschritte des EVI-Ventils (Werksliste: „EVI valve adjustment time“).' + _N25),
+    (141, 0.1, 'bar', 20, 45, 'T', G_EEV, 'EEV: nicht schließen über Hochdruck', 'Über diesem Hochdruck schließt das Expansionsventil nicht weiter (Werksliste: „High-pressure protection against valve closure“).' + _N25),
+    (142, 0.1, 'bar', 20, 45, 'T', G_EEV, 'Ventilanpassung: Hochdruckschwelle 1', 'Werksliste: „Valve adjustment high-pressure threshold 1“.' + _N25),
+    (143, 0.1, 'bar', 20, 45, 'T', G_EEV, 'Ventilanpassung: Hochdruckschwelle 2', 'Werksliste: „Valve adjustment high-pressure threshold 2“.' + _N25),
     (202, 1, '°C', 0, 75, 'U', G_SYS, 'SG-Ready Heizen: Soll', 'Heiz-Soll bei SG-Ready, 25–75 °C (0 = aus). Ab 15.25 nur noch ein Wert statt Empfehlung/Befehl.' + _N25),
     (204, 1, '°C', 0, 25, 'U', G_SYS, 'SG-Ready Kühlen: Soll', 'Kühl-Soll bei SG-Ready, 7–25 °C (0 = aus).' + _N25),
     (206, 1, '°C', 0, 70, 'U', G_SYS, 'SG-Ready Warmwasser: Soll', 'WW-Soll bei SG-Ready, 25–70 °C (0 = aus).' + _N25),
@@ -275,7 +275,7 @@ P_1525 = {r[0]: r for r in [
 FEHLT_1525 = (144, 203, 205, 207)  # P144 laut Tabelle Reserve, P203/P205/P207 entfallen
 # Werkswerte 9 kW ab 15.25 (Hofman-Liste 15.25 lt. Forum; P139–P143 von der ersten 15.25-Anlage, P139 dort von 60 auf 30 s geändert)
 WERK_1525 = {52: 26.8, 92: 0, 93: 0, 94: 0.5, 105: 50, 136: 10.0, 18: 0, 34: 0, 66: 0, 137: 0, 138: 0,
-             139: 60, 140: 60, 141: 27.5, 142: 29.0, 143: 29.5}
+             139: 30, 140: 60, 141: 27.5, 142: 29.0, 143: 29.5}
 WERK_1525_ALLE = {18, 34, 66, 137, 138, 139, 140, 141, 142, 143}  # für alle Modelle angenommen, Rest nur 9 kW bekannt
 
 

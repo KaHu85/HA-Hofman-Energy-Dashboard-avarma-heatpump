@@ -413,6 +413,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     def _regelung(_now) -> None:
         hass.async_create_task(coord.async_regelung_tick())
         hass.async_create_task(coord.async_uebergang_tick())
+        hass.async_create_task(coord.async_boost_tick())
 
     entry.async_on_unload(async_track_time_interval(hass, _regelung, timedelta(minutes=5)))
 
@@ -530,11 +531,22 @@ def _aktionen_registrieren(hass: HomeAssistant) -> None:
             from homeassistant.components import logbook
             logbook.async_log_entry(hass, "Wärmepumpe", "Wärmepumpe " + ("ein" if ein else "aus") + "geschaltet (Aktion)", DOMAIN)
 
+    async def heiz_boost(call) -> None:
+        await _coord().async_heiz_boost()
+
+    async def komfort(call) -> None:
+        richtung = 1 if call.data["richtung"] in ("waermer", "wärmer") else -1
+        await _coord().async_komfort(richtung, int(call.data.get("schritte", 1)))
+
     hass.services.async_register(DOMAIN, "zeitprogramm_setzen", zeitprogramm_setzen, schema=vol.Schema(
         {vol.Optional("aktiv"): cv.boolean, vol.Optional("eintraege"): list}))
     hass.services.async_register(DOMAIN, "betriebsart_setzen", betriebsart_setzen, schema=vol.Schema(
         {vol.Required("betriebsart"): vol.In(["Heizen", "Heizen + Warmwasser", "Warmwasser"])}))
     hass.services.async_register(DOMAIN, "ein_aus", ein_aus, schema=vol.Schema({vol.Required("ein"): cv.boolean}))
+    hass.services.async_register(DOMAIN, "heiz_boost", heiz_boost, schema=vol.Schema({}))
+    hass.services.async_register(DOMAIN, "komfort", komfort, schema=vol.Schema(
+        {vol.Required("richtung"): vol.In(["waermer", "wärmer", "kaelter", "kälter"]),
+         vol.Optional("schritte", default=1): vol.All(int, vol.Range(min=1, max=60))}))
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

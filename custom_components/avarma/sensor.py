@@ -500,6 +500,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
                      icon="mdi:weather-partly-cloudy", attrs=lambda c: c.uz_info)
     ent.pin("sensor.wp_ubergangszeit_status")
     ents.append(ent)
+    ent = CalcSensor(c, "komfort_status", "Komfort-Status", lambda c: c.komfort_status()["text"],
+                     None, None, None, "mdi:gesture-tap-button", attrs=lambda c: c.komfort_status())
+    ent.pin("sensor.wp_komfort_status")
+    ents.append(ent)
+    ent = CalcSensor(c, "zustand", "Zustand", lambda c: c.anlage_zustand(),
+                     None, None, None, "mdi:heat-pump")
+    ent.pin("sensor.wp_zustand")
+    ents.append(ent)
     for key, name, unit, fn, icon in (
             ("heizlast", "Heizlast bei Norm-Außentemperatur", "kW", lambda h: h["heizlast_kw"], "mdi:home-thermometer"),
             ("heizwaermebedarf_jahr", "Heizwärmebedarf Jahr (WP)", "kWh", lambda h: h["jahr_kwh"], "mdi:home-lightning-bolt")):

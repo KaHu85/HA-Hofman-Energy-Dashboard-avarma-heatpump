@@ -133,11 +133,17 @@ def _wetter(node, ent: str | None):
             if ent:
                 return None
             node = {k: v for k, v in node.items() if k != "avarma_ohne_wetter"}
+        if "avarma_nur_wetter" in node:
+            if not ent:
+                return None
+            node = {k: v for k, v in node.items() if k != "avarma_nur_wetter"}
         if node.get("entity") == WETTER:
             if not ent:
                 return None
             node = dict(node, entity=ent)
         return {k: _wetter(v, ent) for k, v in node.items()}
+    if isinstance(node, str) and WETTER in node:
+        return node.replace(WETTER, ent) if ent else node.replace(WETTER, "weather.none")
     return node
 
 

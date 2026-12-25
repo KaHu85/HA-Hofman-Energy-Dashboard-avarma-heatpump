@@ -2380,11 +2380,36 @@ class AvarmaWarmwasser extends HTMLElement {
     const key = s ? JSON.stringify([s.state, s.attributes]) : "x";
     if (key === this._key) return;
     this._key = key;
+    this._s = s;
     this._render(s);
+  }
+
+  // Vorschau mit Testwerten: nur Anzeige, an die WP wird nichts geschrieben
+  _testwerte(a) {
+    const v = this._vorschau, t = this._vt || 0;
+    const lad = 25 + (t % 66) * 0.5; // Speicher erwärmt sich in der Vorschau von 25 auf 58 °C
+    const basis = { ...a, soll: a.soll ?? 50, hysterese: a.hysterese ?? 5, laedt_ab: a.laedt_ab ?? 45, e1_an: false, pumpe: true, kompressor: true };
+    const F = {
+      heizen: { status: "warm", tdhw: 52, laedt: false, vorlauf: 38.5, ruecklauf: 33.0, betriebsart: "Heizen + Warmwasser" },
+      laedt: { status: "laedt", tdhw: lad, laedt: true, vorlauf: lad + 6, ruecklauf: lad + 1, betriebsart: "Heizen + Warmwasser" },
+      laedt_e1: { status: "laedt", tdhw: lad, laedt: true, e1_an: true, vorlauf: lad + 6, ruecklauf: lad + 1, betriebsart: "Heizen + Warmwasser" },
+      legionellen: { status: "legionellen", tdhw: 55 + (t % 40) * 0.25, laedt: true, e1_an: true, vorlauf: 62, ruecklauf: 57, betriebsart: "Heizen + Warmwasser" },
+      kalt: { status: "wartet", tdhw: 20, laedt: false, kompressor: false, pumpe: false, vorlauf: 25, ruecklauf: 24, betriebsart: "Heizen + Warmwasser" },
+      wartet: { status: "wartet", tdhw: 41, laedt: false, kompressor: false, pumpe: false, vorlauf: 30, ruecklauf: 29, betriebsart: "Heizen + Warmwasser" },
+      gesperrt: { status: "gesperrt", tdhw: 39, laedt: false, vorlauf: 37, ruecklauf: 32, betriebsart: "Heizen", frei_ab: "17:00" },
+    }[v];
+    return { ...basis, ...F };
   }
 
   _render(s) {
     if (!s) { this._root().innerHTML = `<ha-card><div style="padding:16px">Warmwasser nicht verfügbar</div></ha-card>`; return; }
+    clearTimeout(this._vtimer);
+    if (this._vorschau) {
+      s = { ...s, attributes: this._testwerte(s.attributes || {}) };
+      if (["laedt", "laedt_e1", "legionellen"].includes(this._vorschau)) {
+        this._vtimer = setTimeout(() => { this._vt = (this._vt || 0) + 1; this._render(this._s); }, 500);
+      }
+    }
     const a = s.attributes || {}, st = a.status;
     const z = (v, d = 1) => (v === null || v === undefined ? "–" : Number(v).toLocaleString("de-AT", { minimumFractionDigits: d, maximumFractionDigits: d }));
     const KOPF = {
@@ -2473,6 +2498,7 @@ class AvarmaWarmwasser extends HTMLElement {
         <div class="t1">${KOPF[2]}</div>
         <div class="t2">Speicher ${z(a.tdhw)} °C · Soll ${z(a.soll, 0)} °C · lädt wieder unter ${z(a.laedt_ab)} °C</div></div></div>
       ${(a.warnungen || []).map((w) => `<div class="hinw rot">⚠️ ${w}</div>`).join("")}
+      ${this._vorschau ? `<div class="hinw vor">👁 Vorschau mit Testwerten – die Wärmepumpe tut dabei nichts.</div>` : ""}
       <svg viewBox="0 72 800 383" class="schema">${svg}</svg>
       <div class="raster">
         <div class="feld"><div class="fk">Heute</div><div class="fw">${a.ladungen_heute ?? 0} ${a.ladungen_heute === 1 ? "Ladung" : "Ladungen"} · ${a.minuten_heute ?? 0} min</div>
@@ -2484,6 +2510,8 @@ class AvarmaWarmwasser extends HTMLElement {
       </div>
       ${plan ? `<div class="ue">Zeitprogramm</div><ul class="plan">${plan}</ul>` : ""}
       ${this._c.zeitprogramm_pfad ? `<button class="zp"><ha-icon icon="mdi:calendar-clock"></ha-icon>${plan ? "Zeitprogramm bearbeiten" : "Warmwasser-Zeiten festlegen (Zeitprogramm)"} →</button>` : ""}
+      <div class="vleiste"><span>Vorschau:</span>${[["", "Live"], ["heizen", "Heizen"], ["laedt", "Speicher lädt"], ["laedt_e1", "Lädt + Heizstab"], ["legionellen", "Legionellen"], ["wartet", "Wartet"], ["kalt", "Kalt"], ["gesperrt", "Gesperrt"]]
+        .map(([k, n]) => `<button class="vk${(this._vorschau || "") === k ? " an" : ""}" data-v="${k}">${n}</button>`).join("")}</div>
       <details><summary>Wie die Wärmepumpe Warmwasser macht</summary><div class="in">
         <p>Fällt der Speicher unter <b>Soll − Hysterese</b> (P04 − P07), stellt die WP das <b>3-Wege-Ventil G1</b> auf den Speicher und heizt das Wasser über die Heizschlange bis zum <b>Soll P04</b>. Danach schaltet sie zurück auf die Heizung. Der Kompressor schafft höchstens P35 (Techniker); darüber hilft – falls vorhanden – der <b>Heizstab E1</b>, unter der Außentemperatur P23 auch schon früher.</p>
         <p><b>Legionellenschaltung:</b> alle P10 Tage zur Stunde P11 heizt sie den Speicher auf P13 und hält das P12 Minuten (P14: 0 automatisch, 1 manuell, 2 aus). Sie sollte in eine Zeit fallen, in der Warmwasser erlaubt ist – sonst warnt diese Seite.</p>
@@ -2517,13 +2545,23 @@ class AvarmaWarmwasser extends HTMLElement {
         .zp{margin-top:12px;font:inherit;font-size:14px;display:inline-flex;align-items:center;gap:6px;border-radius:18px;padding:7px 14px;cursor:pointer;
             border:1px solid var(--primary-color);background:none;color:var(--primary-color)}.zp ha-icon{--mdc-icon-size:18px}
         details{margin-top:12px}summary{cursor:pointer;font-weight:500}.in{font-size:13px;color:var(--secondary-text-color)}
+        .hinw.vor{border-left-color:var(--primary-color);background:rgba(3,169,244,.1)}
+        .vleiste{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:14px;font-size:12px;color:var(--secondary-text-color)}
+        .vk{font:inherit;font-size:12px;border-radius:14px;padding:4px 10px;cursor:pointer;border:1px solid var(--divider-color,rgba(127,127,127,.4));background:none;color:var(--primary-text-color)}
+        .vk.an{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
       </style></ha-card>`;
-
+    this._root().querySelectorAll(".vk").forEach((b) => (b.onclick = () => {
+      this._vorschau = b.dataset.v || null; this._vt = 0; this._render(this._s);
+    }));
     const zp = this._root().querySelector(".zp");
     if (zp) zp.onclick = () => {
       history.pushState(null, "", this._c.zeitprogramm_pfad);
       window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
     };
+  }
+
+  disconnectedCallback() {
+    clearTimeout(this._vtimer);
   }
 
   getCardSize() {
@@ -2766,4 +2804,484 @@ if (!customElements.get("avarma-ww-verlauf")) {
   customElements.define("avarma-ww-verlauf", AvarmaWwVerlauf);
   window.customCards = window.customCards || [];
   window.customCards.push({ type: "avarma-ww-verlauf", name: "Avarma Warmwasser-Verlauf", description: "Speicher von 2 Tagen bis 1 Jahr, scrollbar" });
+}
+
+// ---------------------------------------------------------------- Aufklapp-Reiter
+// Schlanker Kopf (Dreieck + kleiner Titel), klappt beim Antippen die enthaltenen
+// Karten auf. Standard zu. Behält die echten, gestalteten Karten (Kacheln, Wetter,
+// Graph) – anders als ein Markdown-<details>, das nur Text kann.
+class AvarmaAufklapp extends HTMLElement {
+  setConfig(config) {
+    if (!Array.isArray(config.cards)) throw new Error("cards fehlt");
+    this._c = config;
+    this._kids = null;
+    this._bau();
+  }
+
+  async _bau() {
+    const helpers = window.loadCardHelpers ? await window.loadCardHelpers() : null;
+    this.innerHTML = `<style>
+      .ak{background:var(--ha-card-background,var(--card-background-color,#111));border-radius:12px;overflow:hidden;
+          border:1px solid var(--divider-color,rgba(255,255,255,.08))}
+      .kopf{display:flex;align-items:center;gap:9px;padding:9px 13px;cursor:pointer;user-select:none;
+            font-size:13px;font-weight:500;color:var(--secondary-text-color,#9aa0a6)}
+      .kopf:hover{background:rgba(255,255,255,.04)}
+      .pf{width:0;height:0;border-left:6px solid currentColor;border-top:5px solid transparent;
+          border-bottom:5px solid transparent;transition:transform .15s ease;flex:0 0 auto}
+      .ak.offen .pf{transform:rotate(90deg)}
+      .inhalt{display:none;padding:2px 10px 10px}
+      .ak.offen .inhalt{display:block}
+      .inhalt>*{display:block;margin-top:8px}
+    </style>`;
+    const box = document.createElement("div");
+    box.className = "ak";
+    const kopf = document.createElement("div");
+    kopf.className = "kopf";
+    const pf = document.createElement("span");
+    pf.className = "pf";
+    const tit = document.createElement("span");
+    tit.textContent = this._c.titel || "";
+    kopf.appendChild(pf);
+    kopf.appendChild(tit);
+    kopf.addEventListener("click", () => box.classList.toggle("offen"));
+    const inhalt = document.createElement("div");
+    inhalt.className = "inhalt";
+    this._kids = this._c.cards.map((cc) => {
+      let el;
+      if (helpers) el = helpers.createCardElement(cc);
+      else { el = document.createElement(cc.type.replace("custom:", "")); el.setConfig(cc); }
+      inhalt.appendChild(el);
+      return el;
+    });
+    box.appendChild(kopf);
+    box.appendChild(inhalt);
+    this.appendChild(box);
+    if (this._hass) this.hass = this._hass;
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    (this._kids || []).forEach((k) => { if (k) k.hass = hass; });
+  }
+
+  getCardSize() { return 2; }
+  getGridOptions() { return { columns: "full" }; }
+}
+
+if (!customElements.get("avarma-aufklapp")) {
+  customElements.define("avarma-aufklapp", AvarmaAufklapp);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-aufklapp", name: "Avarma Aufklapp", description: "Schlanker Reiter, der Karten aufklappt" });
+}
+
+// ---------------------------------------------------------------- Komfort-Halteknopf
+// Wärmer/Kälter-Knopf. Kurz tippen = ein Schritt. Gedrückt halten = zählt die
+// Ziel-Vorschau live hoch (beschleunigt); beim Loslassen wird der Wert in einem
+// Rutsch über den Dienst avarma.komfort (schritte) übernommen. Liest Schrittweite,
+// aktuellen Wert, Einheit und Grenzen aus sensor.wp_komfort_status.
+class AvarmaKomfortKnopf extends HTMLElement {
+  setConfig(config) {
+    if (!config || !["waermer", "kaelter"].includes(config.richtung)) throw new Error("richtung muss waermer/kaelter sein");
+    this._c = config;
+    this._bau();
+  }
+
+  _bau() {
+    const plus = this._c.richtung === "waermer";
+    this.innerHTML = `<style>
+      .kk{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+          height:100%;min-height:92px;border-radius:12px;cursor:pointer;user-select:none;-webkit-user-select:none;
+          touch-action:none;background:var(--ha-card-background,var(--card-background-color,#111));
+          border:1px solid var(--divider-color,rgba(255,255,255,.08));color:var(--primary-text-color,#fff);
+          transition:background .1s,transform .05s}
+      .kk:active{background:rgba(255,255,255,.07);transform:scale(.98)}
+      .kk .sym{font-size:40px;line-height:1;font-weight:300}
+      .kk .nam{font-size:14px;color:var(--secondary-text-color,#9aa0a6)}
+      .kk .vor{position:absolute;top:6px;left:0;right:0;text-align:center;font-size:15px;font-weight:600;
+               color:var(--primary-color,#5b9bd5);opacity:0;transition:opacity .1s}
+      .kk.halt .vor{opacity:1}
+    </style>
+    <div class="kk"><div class="vor"></div><div class="sym">${plus ? "+" : "\u2212"}</div><div class="nam">${this._c.name || (plus ? "Wärmer" : "Kälter")}</div></div>`;
+    this._el = this.querySelector(".kk");
+    this.querySelector(".sym").style.color = plus ? "#e0786f" : "#5e9bd6";
+    this._el.style.borderColor = plus ? "rgba(224,120,111,.35)" : "rgba(94,155,214,.35)";
+    this._vor = this.querySelector(".vor");
+    this._el.addEventListener("pointerdown", (e) => this._start(e));
+    this._el.addEventListener("pointerup", (e) => this._stop(e));
+    this._el.addEventListener("pointercancel", (e) => this._stop(e));
+    this._el.addEventListener("pointerleave", (e) => this._stop(e));
+    this._el.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+
+  _lese() {
+    const s = this._hass && this._hass.states["sensor.wp_komfort_status"];
+    const a = (s && s.attributes) || {};
+    return {
+      aktuell: typeof a.aktuell === "number" ? a.aktuell : null,
+      schritt: typeof a.schritt === "number" && a.schritt > 0 ? a.schritt : 0.3,
+      einheit: a.einheit || "\u00b0C",
+      min: typeof a.min === "number" ? a.min : -99,
+      max: typeof a.max === "number" ? a.max : 99,
+    };
+  }
+
+  _maxSchritte(d) {
+    if (d.aktuell === null) return 60;
+    const platz = this._c.richtung === "waermer" ? (d.max - d.aktuell) : (d.aktuell - d.min);
+    return Math.max(1, Math.min(60, Math.floor(platz / d.schritt + 1e-6)));
+  }
+
+  _zeige(d) {
+    if (d.aktuell === null) { this._vor.textContent = this._schritte + "\u00d7"; return; }
+    const sgn = this._c.richtung === "waermer" ? 1 : -1;
+    let ziel = d.aktuell + sgn * d.schritt * this._schritte;
+    ziel = Math.min(d.max, Math.max(d.min, ziel));
+    this._vor.textContent = "\u2192 " + ziel.toFixed(1).replace(".", ",") + " " + d.einheit;
+  }
+
+  _start(e) {
+    if (!this._hass || this._timer) return;
+    try { this._el.setPointerCapture(e.pointerId); } catch (x) {}
+    this._el.classList.add("halt");
+    const d = this._lese();
+    const grenze = this._maxSchritte(d);
+    this._schritte = 1;
+    this._tick = 0;
+    this._zeige(d);
+    this._timer = setInterval(() => {
+      this._tick++;
+      const inc = Math.min(2, 1 + Math.floor(this._tick / 10));
+      this._schritte = Math.min(grenze, this._schritte + inc);
+      this._zeige(this._lese());
+    }, 600);
+  }
+
+  _stop(e) {
+    if (!this._timer) return;
+    clearInterval(this._timer);
+    this._timer = null;
+    this._el.classList.remove("halt");
+    const n = Math.max(1, Math.min(60, this._schritte || 1));
+    this._hass.callService("avarma", "komfort", { richtung: this._c.richtung, schritte: n });
+  }
+
+  set hass(hass) { this._hass = hass; }
+  getCardSize() { return 2; }
+}
+
+if (!customElements.get("avarma-komfort-knopf")) {
+  customElements.define("avarma-komfort-knopf", AvarmaKomfortKnopf);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-komfort-knopf", name: "Avarma Komfort-Knopf", description: "Wärmer/Kälter mit Halten zum Hochzählen" });
+}
+
+// ---------------------------------------------------------------- Außen-Graph mit Skala + 0-Linie
+// Linienverlauf einer Temperatur (Default sensor.wp_aussentemperatur) mit Y-Achsen-
+// Beschriftung (Min/Max und 0) und gestrichelter 0-Linie. Oben der aktuelle Wert groß.
+class AvarmaAussenGraph extends HTMLElement {
+  setConfig(config) {
+    this._c = { entity: "sensor.wp_aussentemperatur", stunden: 24, name: "Draußen", einheit: "\u00b0C", ...config };
+    this.innerHTML = `<style>
+      .ag{position:relative;background:var(--ha-card-background,var(--card-background-color,#111));border-radius:12px;
+          border:1px solid var(--divider-color,rgba(255,255,255,.08));padding:12px 12px 6px;overflow:hidden}
+      .ag .kopf{display:flex;justify-content:space-between;align-items:baseline}
+      .ag .nam{font-size:14px;color:var(--secondary-text-color,#9aa0a6)}
+      .ag .wert{font-size:30px;font-weight:600;color:var(--primary-text-color,#fff);line-height:1.1}
+      .ag .wert small{font-size:14px;font-weight:400;color:var(--secondary-text-color,#9aa0a6)}
+      .ag canvas{display:block;width:100%;height:150px;margin-top:4px}
+    </style>
+    <div class="ag"><div class="kopf"><span class="nam">${this._c.name}</span></div>
+      <div class="wert">–</div><canvas></canvas></div>`;
+    this._wert = this.querySelector(".wert");
+    this._cv = this.querySelector("canvas");
+    this._daten = null; this._geholt = 0;
+    this._ro = new ResizeObserver(() => this._zeichne());
+    this._ro.observe(this._cv);
+  }
+
+  disconnectedCallback() { if (this._ro) this._ro.disconnect(); }
+
+  async _holen() {
+    this._geholt = Date.now();
+    const ende = new Date(), start = new Date(ende.getTime() - this._c.stunden * 3600000);
+    try {
+      const res = await this._hass.callWS({ type: "history/history_during_period", start_time: start.toISOString(),
+        end_time: ende.toISOString(), entity_ids: [this._c.entity], minimal_response: true, no_attributes: true, significant_changes_only: false });
+      const roh = (res && res[this._c.entity]) || [];
+      const pts = [];
+      for (const x of roh) {
+        const t = x.lu !== undefined ? x.lu : Date.parse(x.last_updated || x.last_changed) / 1000;
+        const v = parseFloat(x.s !== undefined ? x.s : x.state);
+        if (!isNaN(v)) pts.push([t, v]);
+      }
+      this._daten = pts;
+      this._t0 = start.getTime() / 1000; this._t1 = ende.getTime() / 1000;
+      this._zeichne();
+    } catch (e) { /* still */ }
+  }
+
+  _zeichne() {
+    const d = this._daten;
+    const cv = this._cv;
+    if (!cv || !d || d.length < 2) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return;
+    cv.width = w * dpr; cv.height = h * dpr;
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const padL = 34, padR = 8, padT = 8, padB = 16;
+    let lo = Math.min(...d.map((p) => p[1])), hi = Math.max(...d.map((p) => p[1]));
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const spanne = hi - lo; lo -= spanne * 0.12; hi += spanne * 0.12;
+    const x = (t) => padL + (t - this._t0) / (this._t1 - this._t0) * (w - padL - padR);
+    const y = (v) => padT + (hi - v) / (hi - lo) * (h - padT - padB);
+    const css = getComputedStyle(this);
+    const linie = css.getPropertyValue("--info-color") || "#8ab4c8";
+    const grau = css.getPropertyValue("--secondary-text-color") || "#9aa0a6";
+    // Y-Beschriftung: Max, Min und 0
+    ctx.font = "10px system-ui, sans-serif"; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    const marken = [hi - spanne * 0.12, lo + spanne * 0.12];
+    ctx.fillStyle = grau;
+    for (const mv of marken) ctx.fillText(mv.toFixed(mv % 1 ? 1 : 0), padL - 5, y(mv));
+    // 0-Linie gestrichelt
+    if (lo < 0 && hi > 0) {
+      ctx.save(); ctx.strokeStyle = grau; ctx.globalAlpha = 0.6; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, y(0)); ctx.lineTo(w - padR, y(0)); ctx.stroke(); ctx.restore();
+      ctx.fillStyle = grau; ctx.fillText("0", padL - 5, y(0));
+    }
+    // Linie
+    ctx.strokeStyle = linie.trim(); ctx.lineWidth = 2; ctx.lineJoin = "round";
+    ctx.beginPath();
+    d.forEach((p, i) => { const px = x(p[0]), py = y(p[1]); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+    ctx.stroke();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const s = hass.states[this._c.entity];
+    if (s && !isNaN(parseFloat(s.state)))
+      this._wert.innerHTML = parseFloat(s.state).toFixed(1).replace(".", ",") + ' <small>' + this._c.einheit + "</small>";
+    if (Date.now() - this._geholt > 300000) this._holen();
+  }
+
+  getCardSize() { return 4; }
+  getGridOptions() { return { columns: "full" }; }
+}
+
+if (!customElements.get("avarma-aussen-graph")) {
+  customElements.define("avarma-aussen-graph", AvarmaAussenGraph);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-aussen-graph", name: "Avarma Außen-Graph", description: "Temperaturverlauf mit Skala und 0-Linie" });
+}
+
+// ---------------------------------------------------------------- Außen-Verlauf mit Zeitraum-Wahl
+// Umschaltbare Ansicht 24h/48h/7d/30d (Standard 24h). 24/48h als Detail-History,
+// 7/30 Tage aus der Langzeitstatistik (überlebt die Recorder-Purge).
+class AvarmaAussenVerlauf extends HTMLElement {
+  setConfig(config) {
+    this._c = { entity: "sensor.wp_aussentemperatur", name: "Drau\u00dfen", ...config };
+    this._opt = [["24h", "24 h"], ["48h", "48 h"], ["7d", "7 Tage"], ["30d", "30 Tage"]];
+    this._b = this._opt.some((o) => o[0] === config.start) ? config.start : "24h";
+    this._bau();
+  }
+
+  _kindConf(b) {
+    const e = this._c.entity, nm = this._c.name;
+    if (b === "24h") return { type: "history-graph", hours_to_show: 24, entities: [{ entity: e, name: nm }] };
+    if (b === "48h") return { type: "history-graph", hours_to_show: 48, entities: [{ entity: e, name: nm }] };
+    if (b === "7d") return { type: "statistics-graph", days_to_show: 7, period: "hour", stat_types: ["mean", "min", "max"], chart_type: "line", entities: [{ entity: e, name: nm }] };
+    return { type: "statistics-graph", days_to_show: 30, period: "day", stat_types: ["mean", "min", "max"], chart_type: "line", entities: [{ entity: e, name: nm }] };
+  }
+
+  async _bau() {
+    this._helpers = await window.loadCardHelpers();
+    this.innerHTML = `<style>
+      .av{background:var(--ha-card-background,var(--card-background-color,#111));border-radius:12px;
+          border:1px solid var(--divider-color,rgba(255,255,255,.08));padding:10px 10px 4px}
+      .av .kopf{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;flex-wrap:wrap}
+      .av .nam{font-size:14px;color:var(--secondary-text-color,#9aa0a6);padding-left:3px}
+      .av .btns{display:flex;gap:4px}
+      .av .btns button{font:inherit;font-size:12px;padding:3px 9px;border-radius:14px;cursor:pointer;
+            border:1px solid var(--divider-color,rgba(255,255,255,.12));background:transparent;
+            color:var(--secondary-text-color,#9aa0a6)}
+      .av .btns button.an{background:var(--primary-color,#5b9bd5);border-color:var(--primary-color,#5b9bd5);color:#fff}
+      .av .graf > *{--ha-card-border-width:0;background:transparent}
+    </style>
+    <div class="av"><div class="kopf"><span class="nam">${this._c.name}</span><div class="btns"></div></div><div class="graf"></div></div>`;
+    this._btns = this.querySelector(".btns");
+    this._graf = this.querySelector(".graf");
+    this._btns.innerHTML = this._opt.map((o) => `<button data-b="${o[0]}">${o[1]}</button>`).join("");
+    this._btns.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { this._b = b.dataset.b; this._render(); }));
+    this._render();
+  }
+
+  _render() {
+    this._btns.querySelectorAll("button").forEach((b) => b.classList.toggle("an", b.dataset.b === this._b));
+    this._kind = this._helpers.createCardElement(this._kindConf(this._b));
+    if (this._hass) this._kind.hass = this._hass;
+    this._graf.replaceChildren(this._kind);
+  }
+
+  set hass(hass) { this._hass = hass; if (this._kind) this._kind.hass = hass; }
+  getCardSize() { return 5; }
+  getGridOptions() { return { columns: "full" }; }
+}
+
+if (!customElements.get("avarma-aussen-verlauf")) {
+  customElements.define("avarma-aussen-verlauf", AvarmaAussenVerlauf);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-aussen-verlauf", name: "Avarma Au\u00dfen-Verlauf", description: "Temperaturverlauf mit 24h/48h/7d/30d" });
+}
+
+// ---------------------------------------------------------------- Ziel-Karte (zentriert, gerahmt)
+// Zeigt das aktuelle Komfort-Ziel groß und zentriert, darunter den Hinweis zur
+// Regelrichtung. Liest sensor.wp_komfort_status (aktuell/einheit/pfad/raum).
+class AvarmaZiel extends HTMLElement {
+  setConfig(config) {
+    this._c = config || {};
+    this.innerHTML = `<style>
+      .z{text-align:center;background:var(--ha-card-background,var(--card-background-color,#111));
+         border:2px solid rgba(255,255,255,.16);border-radius:14px;padding:14px 12px}
+      .z .lab{font-size:15px;color:var(--secondary-text-color,#9aa0a6)}
+      .z .val{font-size:38px;font-weight:700;color:var(--primary-text-color,#fff);line-height:1.15;margin-top:2px}
+      .z .hint{font-size:13px;color:var(--secondary-text-color,#9aa0a6);margin-top:8px}
+      .z .boost{display:none;margin-top:10px;font:inherit;font-size:13px;font-weight:500;padding:7px 14px;
+           border-radius:16px;cursor:pointer;color:#e0786f;background:rgba(224,120,111,.12);
+           border:1px solid rgba(224,120,111,.4)}
+      .z .boost:active{background:rgba(224,120,111,.22)}
+      .z .boost:disabled{opacity:.45;cursor:default}
+      .z .bstat{display:none;font-size:12px;color:var(--secondary-text-color,#9aa0a6);margin-top:6px}
+      .z .bdauer{display:none;align-items:center;justify-content:center;gap:8px;margin-top:8px;
+           font-size:12px;color:var(--secondary-text-color,#9aa0a6)}
+      .z .bdauer button{font:inherit;font-size:15px;line-height:1;width:26px;height:26px;border-radius:13px;cursor:pointer;
+           color:var(--primary-text-color,#fff);background:rgba(255,255,255,.06);border:1px solid var(--divider-color,rgba(255,255,255,.14))}
+      .z .bdauer button:active{background:rgba(255,255,255,.12)}
+      .z .bdauer .dw{min-width:52px;color:var(--primary-text-color,#fff);font-weight:600}
+    </style>
+    <div class="z"><div class="lab">🎯 Ziel</div><div class="val">\u2013</div><div class="hint"></div><button class="boost">🔥 Heiz Boost senden</button><div class="bstat"></div><div class="bdauer"><span>Abbau über</span><button class="dm">\u2212</button><span class="dw">\u2013</span><button class="dp">+</button></div></div>`;
+    this._val = this.querySelector(".val");
+    this._hint = this.querySelector(".hint");
+    this._boost = this.querySelector(".boost");
+    this._bstat = this.querySelector(".bstat");
+    this._bdauer = this.querySelector(".bdauer");
+    this._dw = this.querySelector(".dw");
+    this._dauerEnt = "number.wp_heiz_boost_abbau_dauer";
+    this._sending = false; this._gesperrt = false;
+    this._boost.addEventListener("click", () => {
+      if (!this._hass || this._boost.disabled) return;
+      this._hass.callService("avarma", "heiz_boost", {});
+      this._sending = true; this._boost.textContent = "✓ Boost gesendet"; this._updBtn();
+      setTimeout(() => { this._sending = false; this._boost.textContent = "🔥 Heiz Boost senden"; this._updBtn(); }, 4000);
+    });
+    this.querySelector(".dm").addEventListener("click", () => this._dauer(-1));
+    this.querySelector(".dp").addEventListener("click", () => this._dauer(1));
+  }
+
+  _dauer(d) {
+    if (!this._hass) return;
+    const st = this._hass.states[this._dauerEnt];
+    const cur = st ? parseFloat(st.state) : 4;
+    const neu = Math.min(12, Math.max(1, (isNaN(cur) ? 4 : cur) + d));
+    if (neu === cur) return;
+    this._dw.textContent = neu + " h";
+    this._hass.callService("number", "set_value", { entity_id: this._dauerEnt, value: neu });
+  }
+
+  _updBtn() { this._boost.disabled = this._gesperrt || this._sending; }
+
+  set hass(hass) {
+    this._hass = hass;
+    const s = hass.states["sensor.wp_komfort_status"];
+    const a = (s && s.attributes) || {};
+    const z = a.aktuell, e = a.einheit || "\u00b0C";
+    this._val.textContent = (z === null || z === undefined ? "–" : Number(z).toFixed(1).replace(".", ",")) + " " + e;
+    let h = "";
+    if (a.pfad === "regelung" && typeof a.raum === "number" && typeof z === "number") {
+      const d = Math.round((a.raum - z) * 10) / 10;
+      if (d <= -0.2) h = "🔼 Raum " + Math.abs(d).toFixed(1).replace(".", ",") + " K unter Ziel \u2013 wird \u00fcber die n\u00e4chsten ~30 Min w\u00e4rmer geregelt.";
+      else if (d >= 0.2) h = "🔽 Raum " + d.toFixed(1).replace(".", ",") + " K \u00fcber Ziel \u2013 wird \u00fcber die n\u00e4chsten ~30 Min k\u00fchler geregelt.";
+      else h = "\u2705 Raum ist am Ziel.";
+    }
+    this._hint.textContent = h;
+    this._hint.style.display = h ? "block" : "none";
+    const reg = a.pfad === "regelung";
+    const moeglich = a.boost_moeglich !== undefined ? a.boost_moeglich : reg;
+    this._boost.style.display = moeglich ? "inline-block" : "none";
+    const genutzt = a.boost_genutzt || 0, frei = a.boost_frei_in || 0, wirkt = a.boost_wirkt || 0, rest = a.boost_rest_min || 0;
+    this._gesperrt = genutzt >= 3;
+    this._updBtn();
+    let bs = "";
+    if (moeglich) {
+      const teile = [];
+      if (wirkt > 0) {
+        if (!reg && rest > 0) teile.push("🔥 Boost wirkt noch ~" + rest + " Min (+" + wirkt.toFixed(1).replace(".", ",") + " K)");
+        else teile.push("🔥 Boost wirkt: Heizkurve +" + wirkt.toFixed(1).replace(".", ",") + " K extra");
+      }
+      if (this._gesperrt) teile.push("Pause \u2013 wieder in ~" + frei + " Min");
+      else teile.push("noch " + (3 - genutzt) + "\u00d7 in 15 Min");
+      bs = teile.join(" \u00b7 ");
+    }
+    this._bstat.textContent = bs;
+    this._bstat.style.display = bs ? "block" : "none";
+    const zeigeDauer = moeglich && !reg;
+    this._bdauer.style.display = zeigeDauer ? "flex" : "none";
+    if (zeigeDauer) {
+      const st = hass.states[this._dauerEnt];
+      const v = st ? parseFloat(st.state) : NaN;
+      this._dw.textContent = isNaN(v) ? "4 h" : v + " h";
+    }
+  }
+
+  getCardSize() { return 2; }
+  getGridOptions() { return { columns: "full" }; }
+}
+
+if (!customElements.get("avarma-ziel")) {
+  customElements.define("avarma-ziel", AvarmaZiel);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-ziel", name: "Avarma Ziel", description: "Komfort-Ziel zentriert und gerahmt" });
+}
+
+// ---------------------------------------------------------------- Adaptive Mittel-Kachel (Raum/Heizkurve/Vorlauf)
+// Zeigt je nach aktiver Regelungsart die passende „Ist"-Größe: Raumtemperatur (eigene
+// Regelung), Raum-WP-Fühler, Heizkurve (OTC) oder Vorlauf (feste Vorlauftemperatur).
+class AvarmaRaum extends HTMLElement {
+  setConfig(config) {
+    this._c = config || {};
+    this.innerHTML = `<style>
+      .r{box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;height:100%;min-height:92px;
+         background:var(--ha-card-background,var(--card-background-color,#111));border-radius:12px;
+         border:1px solid var(--divider-color,rgba(255,255,255,.08));padding:12px 14px}
+      .r .lab{font-size:14px;color:var(--secondary-text-color,#9aa0a6)}
+      .r .val{font-size:30px;font-weight:600;color:var(--primary-text-color,#fff);line-height:1.15;margin-top:2px}
+      .r .val small{font-size:14px;font-weight:400;color:var(--secondary-text-color,#9aa0a6)}
+    </style>
+    <div class="r"><div class="lab">Raum</div><div class="val">\u2013</div></div>`;
+    this._lab = this.querySelector(".lab");
+    this._val = this.querySelector(".val");
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const a = ((hass.states["sensor.wp_komfort_status"] || {}).attributes) || {};
+    let lab = "Raum", roh = null;
+    if (a.pfad === "wp_raum") { lab = "Raum (WP)"; roh = a.raum_wp; }
+    else if (a.pfad === "otc") { lab = "Heizkurve"; roh = this._st("sensor.wp_heizkurven_soll_otc"); }
+    else if (a.pfad === "fest") { lab = "Vorlauf"; roh = this._st("sensor.wp_vorlauf_tout"); }
+    else { lab = "Raum"; roh = this._st("sensor.wp_raumtemperatur_mittel"); }
+    this._lab.textContent = lab;
+    const v = (roh === null || roh === undefined || roh === "" || isNaN(parseFloat(roh))) ? null : parseFloat(roh);
+    this._val.innerHTML = v === null ? "\u2013" : v.toFixed(1).replace(".", ",") + ' <small>\u00b0C</small>';
+  }
+
+  _st(eid) { const s = this._hass.states[eid]; return s ? s.state : null; }
+  getCardSize() { return 2; }
+}
+
+if (!customElements.get("avarma-raum")) {
+  customElements.define("avarma-raum", AvarmaRaum);
+  window.customCards = window.customCards || [];
+  window.customCards.push({ type: "avarma-raum", name: "Avarma Mittel-Kachel", description: "Raum/Heizkurve/Vorlauf je nach Regelungsart" });
 }

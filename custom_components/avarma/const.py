@@ -25,11 +25,11 @@ CONF_ROOM_SENSORS = "room_sensors"  # Raumfühler für die eigene Regelung (Mitt
 CONF_WEATHER = "weather_entity"  # Wetter mit Stundenprognose (Vorladen vor Frost)
 CONF_MODELL = "modell"  # Modell der WP (Werkseinstellungen in der Parameter-Spalte „Werk“)
 CONF_PAGES = "pages"  # wählbare Seiten im Dashboard (Pfad der Ansicht → Name)
-PAGES = {"regelung": "Regelung", "uebergang": "Übergangszeit", "guenstig": "Günstiger Strom", "pv": "PV", "einsparungen": "Einsparungen",
+PAGES = {"zuhause": "Minimalistische Regelung", "regelung": "Eigene Regelung", "uebergang": "Übergangszeit", "guenstig": "Günstiger Strom", "pv": "PV", "einsparungen": "Einsparungen",
          "zeitprogramm": "Zeitprogramm", "warmwasser": "Warmwasser (nur mit Speicher, P63 = 1)", "kaeltekreis": "Kältekreis",
          "diagnose": "Diagnose"}
 CONF_REIHENFOLGE = "reihenfolge"  # Reihenfolge der Reiter (Arbeitsstatus bleibt immer vorn)
-REIHENFOLGE = {"takte": "Takte & Energie", "regelung": "Regelung", "uebergang": "Übergangszeit", "guenstig": "Günstiger Strom", "pv": "PV",
+REIHENFOLGE = {"zuhause": "Zuhause", "takte": "Takte & Energie", "regelung": "Regelung", "uebergang": "Übergangszeit", "guenstig": "Günstiger Strom", "pv": "PV",
                "einsparungen": "Einsparungen", "zeitprogramm": "Zeitprogramm", "warmwasser": "Warmwasser", "kaeltekreis": "Kältekreis",
                "parameter": "Parameter", "diagnose": "Diagnose", "fehler": "Fehler"}
 
@@ -79,7 +79,7 @@ REG_WP_VERSION = 4353
 VERSION_ALT = 1516
 VERSION_BEKANNT = 1518
 VERSION_1525 = 1525
-GEPRUEFT = {1514, 1516, 1518, 1525}
+GEPRUEFT = {1514, 1516, 1518, 1519, 1525, 1526}  # 15.19 = 15.18-Tabelle (Forum), 15.26 = 15.25-Tabelle (Download+Fotos)
 KONTAKT_MAIL = "github.kahu85@gmail.com"
 # Register, deren Bedeutung, Einheit oder Bereich sich zwischen den bekannten Versionen unterscheidet. Bei ungeprüfter
 # oder unbekannter WP-Software werden sie nicht geschrieben (Hofman-Tabellen V15.18/V15.25, Protokoll 24.11.2025, Downloads).

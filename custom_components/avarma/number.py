@@ -211,7 +211,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         + [PriceNumber(c, k, n, u, mx, st) for k, n, u, mx, st, _d in PRICES]
         + [PriceNumber(c, k, n, u, mx, st, mn, prefix="") for k, n, u, mn, mx, st, _d in HAUS]
         + [RegelSollNumber(c, "regelung_raum_soll", "Regelung Raum-Soll", "soll", 22.0, 15, 26, 0.1, "°C", "mdi:home-thermometer"),
-           RegelSollNumber(c, "regelung_max", "Regelung max. Verschiebung", "max", 5.0, 2, 10, 0.5, "K", "mdi:arrow-expand-vertical")]
+           RegelSollNumber(c, "regelung_max", "Regelung max. Verschiebung", "max", 5.0, 2, 10, 0.5, "K", "mdi:arrow-expand-vertical"),
+           RegelSollNumber(c, "boost_dauer", "Heiz-Boost: Abbau-Dauer", "boost_dauer_h", 4.0, 1, 12, 1, "h", "mdi:timer-sand")]
         + _rg_fein_numbers(c)
         + _uz_numbers(c)
         + [GuenstigNumber(c, k, *v[:5]) for k, v in ZAHLEN.items()])

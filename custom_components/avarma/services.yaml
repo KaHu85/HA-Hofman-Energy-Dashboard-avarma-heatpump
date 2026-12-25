@@ -26,3 +26,21 @@ ein_aus:
       example: true
       selector:
         boolean:
+komfort:
+  fields:
+    richtung:
+      required: true
+      example: "waermer"
+      selector:
+        select:
+          options:
+            - "waermer"
+            - "kaelter"
+    schritte:
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 60
+heiz_boost:
+  fields: {}

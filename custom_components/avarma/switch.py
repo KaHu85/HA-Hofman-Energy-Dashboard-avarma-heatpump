@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.components import logbook
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -239,6 +240,37 @@ class GuenstigSwitch(AvarmaEntity, SwitchEntity):
         await self.coordinator.async_gs_set(self.field, False)
 
 
+class BoardSwitch(AvarmaEntity, SwitchEntity):
+    """Nur fürs Dashboard: klappt eine Gruppe der Seite „Zuhause" auf/zu. Zustand in Home Assistant gespeichert."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:eye"
+
+    def __init__(self, c, key, name) -> None:
+        super().__init__(c, f"zeige_{key}", name)
+        self.key = key
+        self.pin(f"switch.wp_zeige_{key}")
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.coordinator.acc.setdefault("board", {}).get(self.key, False))
+
+    def _set(self, v: bool) -> None:
+        self.coordinator.acc.setdefault("board", {})[self.key] = v
+        self.coordinator._store.async_delay_save(lambda: self.coordinator.acc, 2)
+        self.async_write_ha_state()
+
+    async def async_turn_on(self, **kwargs) -> None:
+        self._set(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        self._set(False)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     c = hass.data[DOMAIN][entry.entry_id]
     add([
@@ -254,4 +286,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         HinweisSwitch(c, "uz_hinweis", "Übergangszeit Hinweis bestätigt"),
         StufenSwitch(c, "uz_kompressor_stufen", "Kompressor-Stufen"),
         *[GuenstigSwitch(c, k, name, icon) for k, (name, icon, _d) in SCHALTER.items()],
+        BoardSwitch(c, "infos", "Zuhause: Infos zeigen"),
+        BoardSwitch(c, "heizung", "Zuhause: Heizung zeigen"),
+        BoardSwitch(c, "wetter", "Zuhause: Wetter zeigen"),
     ])

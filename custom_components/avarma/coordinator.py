@@ -86,6 +86,7 @@ VOR_ABTAU_S = 30 * 60  # Ventil-Proben so lange vor einem Abtau-Beginn zählen n
 def s16(v: int | None) -> int | None:
     if v is None:
         return None
+    v &= 0xFFFF
     return v - 0x10000 if v & 0x8000 else v
 
 
@@ -207,11 +208,13 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
     alt = 0  # Gruppe der WP-Software, mit der Entitäten und Dashboard angelegt wurden (siehe ist_alt)
 
     def ist_alt(self) -> int:
-        """Tabelle zur WP-Software: 0 = 15.17/15.18 (auch unbekannt), 1 = 15.16, 2 = älter, 3 = ab 15.19 (Tabelle 15.25)."""
+        """Tabelle zur WP-Software: 0 = 15.17–15.24 (auch 15.18, 15.19, unbekannt), 1 = 15.16, 2 = älter,
+        3 = ab 15.25 (Tabelle 15.25/15.26). 15.19 hat laut Forum dieselben Parameter wie 15.18; die neue
+        Registerbelegung kam erst mit 15.25."""
         ver = self.u(_const.REG_WP_VERSION)
         if not ver:
             return 0
-        if ver > _const.VERSION_BEKANNT:
+        if ver >= _const.VERSION_1525:
             return SW_1525
         return 0 if ver > _const.VERSION_ALT else 1 if ver == _const.VERSION_ALT else 2
 
@@ -3249,6 +3252,186 @@ class AvarmaCoordinator(DataUpdateCoordinator[dict[int, int]]):
             raise HomeAssistantError(f"{what} wurde NICHT geändert. Zuerst den Techniker-Code eingeben.")
         if level == "U" and not self.user_unlocked:
             raise HomeAssistantError(f"{what} wurde NICHT geändert. Zuerst den Benutzer-Code (99) oder Techniker-Code eingeben.")
+
+    # ---- Komfort: ein Wärmer/Kälter-Knopf für Laien ---------------------------------
+    def komfort_status(self) -> dict:
+        """Welche Regelungsart wirkt gerade und auf welchen Zielwert ein Wärmer/Kälter-Druck geht."""
+        from .komfort import PFADE, entscheide
+        from .params import addr as _addr, tabelle
+
+        reg_an = bool(self.rg.get("on")) and not self.seite_aus("regelung")
+        room = self.room_now
+        p67 = self.u(_addr(67, self.alt))
+        rwraw = self.s(4384)  # Raumfühler T2 der WP; -32768 = nicht angeschlossen
+        raum_wp = None if rwraw is None or rwraw == -32768 else round(rwraw * 0.1, 1)
+        p19 = self.u(_addr(19, self.alt))
+        pfad = entscheide(reg_an, room, p67, raum_wp, p19)
+        _feld, schritt, mn, mx, einheit, text = PFADE[pfad]
+        if pfad == "regelung":
+            aktuell = round(float(self.rg.get("soll", 22.0)), 1)
+        else:
+            pp = {"wp_raum": 5, "otc": 9, "fest": 2}[pfad]
+            fak = next((r[1] for r in tabelle(self.alt) if r[0] == pp), 1)
+            raw = self.s(_addr(pp, self.alt))
+            aktuell = None if raw is None or raw == -32768 else round(raw * fak, 2)
+        guenstig = bool(self.gs.get("on")) and not self.seite_aus("guenstig")
+        now_ts = time.time()
+        bt = [t for t in self.rg.get("boost_ts", []) if now_ts - t < 900]
+        p09 = self.p09()
+        ziel = (getattr(self, "rg_info", None) or {}).get("ziel")
+        dz_off = float(self.rg.get("dz_off", 0.0))
+        if pfad == "regelung":
+            boost_wirkt = round(p09 - ziel, 1) if (p09 is not None and ziel is not None and p09 - ziel >= 0.1) else 0.0
+            boost_rest_min = 0
+        elif pfad == "otc" and dz_off > 0.05:
+            boost_wirkt = round(dz_off, 1)
+            boost_rest_min = max(0, int((float(self.rg.get("dz_start", now_ts)) + float(self.rg.get("dz_dauer_s", 0.0)) - now_ts) / 60))
+        else:
+            boost_wirkt, boost_rest_min = 0.0, 0
+        heizt = self.u(REG_ON) == 1 and self.u(REG_MODE) in (2, 3)
+        boost_moeglich = pfad in ("regelung", "otc") and heizt and p09 is not None and self.s(_addr(19)) == 1
+        return {"pfad": pfad, "text": text, "einheit": einheit, "aktuell": aktuell,
+                "min": mn, "max": mx, "schritt": schritt, "raum": room, "raum_wp": raum_wp,
+                "guenstig_aktiv": guenstig, "nacht_aktiv": bool(self.nacht), "regelung_aktiv": reg_an,
+                "boost_genutzt": len(bt), "boost_frei_in": (int((900 - (now_ts - bt[0])) / 60) + 1) if len(bt) >= 3 else 0,
+                "boost_wirkt": boost_wirkt, "boost_rest_min": boost_rest_min, "boost_moeglich": boost_moeglich}
+
+    def anlage_zustand(self) -> str:
+        """Laientauglicher Zustand der Anlage (was sie gerade tut), ohne Betriebsart."""
+        from .const import REG_ON, REG_STATUS
+        if self.u(REG_ON) == 0:
+            return "Ausgeschaltet"
+        if self.fault_list():
+            return "Störung"
+        if (self.u(REG_STATUS) or 0) & (1 << 4):
+            return "Taut ab"
+        if self.compressor_running:
+            return "Läuft"
+        return "Steht"
+
+    async def async_komfort(self, richtung: int, schritte: int = 1) -> dict:
+        """Wärmer (richtung = +1) oder kälter (-1): verstellt den Wert, der bei der aktuellen Regelungsart wirkt."""
+        from homeassistant.components import logbook
+
+        from .komfort import PFADE, grenze
+        from .params import addr as _addr, tabelle
+
+        st = self.komfort_status()
+        pfad = st["pfad"]
+        _feld, schritt, mn, mx, einheit, text = PFADE[pfad]
+        delta = richtung * schritt * max(1, int(schritte))
+        if pfad == "regelung":
+            alt_w = round(float(self.rg.get("soll", 22.0)), 2)
+            neu = grenze(alt_w + delta, mn, mx)
+            self.rg["soll"] = neu
+            self._store.async_delay_save(lambda: self.acc, 5)
+            await self.async_regelung_tick()
+        else:
+            pp = {"wp_raum": 5, "otc": 9, "fest": 2}[pfad]
+            fak = next((r[1] for r in tabelle(self.alt) if r[0] == pp), 1)
+            reg = _addr(pp, self.alt)
+            raw = self.s(reg)
+            if raw is None or raw == -32768:
+                from homeassistant.exceptions import HomeAssistantError
+                raise HomeAssistantError("Komfort: aktueller Wert der Wärmepumpe noch nicht gelesen – bitte kurz warten.")
+            alt_w = round(raw * fak, 2)
+            neu = grenze(alt_w + delta, mn, mx)
+            raw_neu = int(round(neu / fak))
+            await self.async_write(reg, raw_neu, wer="Komfort")
+            self.regs[reg] = raw_neu & 0xFFFF  # optimistisch: Anzeige zeigt den neuen Wert sofort (nicht erst beim nächsten Abruf)
+        wort = "wärmer" if richtung > 0 else "kälter"
+        if neu == alt_w:
+            logbook.async_log_entry(self.hass, "Wärmepumpe",
+                                    f"Komfort {wort}: Grenze erreicht ({text}, {alt_w:g} {einheit})", DOMAIN)
+        else:
+            logbook.async_log_entry(self.hass, "Wärmepumpe",
+                                    f"Komfort {wort} ({text}: {alt_w:g} → {neu:g} {einheit})", DOMAIN)
+        self.async_update_listeners()
+        return {"pfad": pfad, "text": text, "alt": alt_w, "neu": neu, "einheit": einheit,
+                "richtung": wort, "grenze": neu == alt_w}
+
+    async def async_heiz_boost(self, k: float = 2.0) -> dict:
+        """Sofort-Schub der Heizkurve P09 um k. Raumgeführt baut die Regelung ihn selbst wieder ab; im
+        witterungsgeführten (OTC) Modus senkt ihn ein Timer über boost_dauer_h (Standard 4 h) linear zurück.
+        Taktschutz und „höchstens 3× in 15 Min“ bleiben in beiden Fällen wirksam."""
+        from homeassistant.components import logbook
+        from homeassistant.exceptions import HomeAssistantError
+
+        from . import regelung as R
+        from .params import addr as _addr
+
+        rg, now_ts = self.rg, time.time()
+        if self.u(REG_ON) != 1 or self.u(REG_MODE) not in (2, 3):
+            raise HomeAssistantError("Heiz-Boost: WP ist aus oder nicht im Heizbetrieb.")
+        if self.s(_addr(19)) != 1:
+            raise HomeAssistantError("Heiz-Boost: Heizkurve der WP (P19) ist aus.")
+        p09 = self.p09()
+        if p09 is None:
+            raise HomeAssistantError("Heiz-Boost: keine Verbindung zur Wärmepumpe.")
+        starts = [s for s in rg.get("starts", []) if now_ts - s[0] <= R.TAKT_FENSTER]
+        if R.takt_sperre(starts, now_ts, rg.get("takt_bis", 0.0))[0]:
+            raise HomeAssistantError("Heiz-Boost gesperrt: zu viele Verdichterstarts (Taktschutz) – bitte etwas warten.")
+        bt = [t for t in rg.get("boost_ts", []) if now_ts - t < 900]
+        if len(bt) >= 3:
+            rest = int((900 - (now_ts - bt[0])) / 60) + 1
+            raise HomeAssistantError(f"Heiz-Boost: höchstens 3× in 15 Min – bitte ~{rest} Min warten.")
+        neu = round(R.clamp(p09 + k, R.P09_MIN, R.P09_MAX), 1)
+        if neu <= p09:
+            raise HomeAssistantError(f"Heiz-Boost: Heizkurve ist schon am oberen Anschlag ({p09:+.1f} K).")
+        await self.async_write(_addr(9), int(round(neu * 10)), wer="Heiz-Boost")
+        rg["write_ts"] = now_ts  # nächste normale Änderung erst wieder in 30 min – kein Aufstapeln
+        bt.append(now_ts)
+        rg["boost_ts"] = bt
+        reg_an = bool(rg.get("on")) and not self.seite_aus("regelung") and self.room_now is not None
+        if reg_an:
+            logbook.async_log_entry(self.hass, "Wärmepumpe",
+                                    f"Heiz-Boost: Heizkurve P09 sofort {p09:+.1f} → {neu:+.1f} K (+{k:g} K), danach normale Regelung", DOMAIN)
+        else:
+            dauer_h = float(rg.get("boost_dauer_h", 4.0))
+            off = round(float(rg.get("dz_off", 0.0)) + (neu - p09), 1)
+            rg["dz_off"], rg["dz_start"], rg["dz_start_off"], rg["dz_dauer_s"] = off, now_ts, off, dauer_h * 3600
+            logbook.async_log_entry(self.hass, "Wärmepumpe",
+                                    f"Heiz-Boost: Heizkurve P09 sofort {p09:+.1f} → {neu:+.1f} K (+{k:g} K), Abbau über {dauer_h:g} h", DOMAIN)
+        self._store.async_delay_save(lambda: self.acc, 5)
+        self.async_update_listeners()
+        return {"alt": p09, "neu": neu, "k": k}
+
+    async def async_boost_tick(self) -> None:
+        """Baut einen Heiz-Boost im witterungsgeführten (OTC) Modus linear über boost_dauer_h wieder ab.
+        Läuft am 5-Minuten-Takt, unabhängig von der eigenen Regelung. Senken erhöht keine Takte → kein Taktschutz nötig."""
+        rg, now_ts = self.rg, time.time()
+        off = float(rg.get("dz_off", 0.0))
+        if off <= 0.05:
+            if rg.get("dz_off"):
+                rg["dz_off"] = 0.0
+            return
+        from homeassistant.components import logbook
+
+        from . import regelung as R
+        from .params import addr as _addr
+
+        reg_an = bool(rg.get("on")) and not self.seite_aus("regelung") and self.room_now is not None
+        if reg_an or self.s(_addr(19)) != 1 or self.u(REG_ON) != 1:
+            rg["dz_off"] = 0.0  # Modus hat die Heizkurve übernommen – Abbau nicht mehr nötig
+            self._store.async_delay_save(lambda: self.acc, 5)
+            self.async_update_listeners()
+            return
+        dauer = float(rg.get("dz_dauer_s", 0.0)) or 4 * 3600
+        frac = max(0.0, 1.0 - (now_ts - float(rg.get("dz_start", now_ts))) / dauer)
+        ziel_off = round(float(rg.get("dz_start_off", off)) * frac, 2)
+        if off - ziel_off < 0.25 and ziel_off > 0.05:
+            return  # noch kein nennenswerter Abbau-Schritt fällig
+        p09 = self.p09()
+        if p09 is None:
+            return
+        neu = round(R.clamp(p09 - (off - ziel_off), R.P09_MIN, R.P09_MAX), 1)
+        if neu < p09:
+            await self.async_write(_addr(9), int(round(neu * 10)), wer="Boost-Abbau")
+            logbook.async_log_entry(self.hass, "Wärmepumpe",
+                                    f"Heiz-Boost-Abbau: Heizkurve P09 {p09:+.1f} → {neu:+.1f} K", DOMAIN)
+        rg["dz_off"] = 0.0 if ziel_off <= 0.05 else ziel_off
+        self._store.async_delay_save(lambda: self.acc, 5)
+        self.async_update_listeners()
 
     async def async_shutdown_store(self) -> None:
         if self._unlock_cb:

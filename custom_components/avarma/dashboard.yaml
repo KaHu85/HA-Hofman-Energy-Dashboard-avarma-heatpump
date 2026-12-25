@@ -1074,6 +1074,71 @@ views:
       chart_type: line
       grid_options:
         columns: full
+- title: Minimalistische Regelung
+  path: zuhause
+  icon: mdi:home-heart
+  type: sections
+  max_columns: 1
+  sections:
+  - type: grid
+    cards:
+    - type: horizontal-stack
+      cards:
+      - type: custom:avarma-komfort-knopf
+        richtung: kaelter
+        name: Kälter
+      - type: custom:avarma-raum
+      - type: custom:avarma-komfort-knopf
+        richtung: waermer
+        name: Wärmer
+    - type: custom:avarma-ziel
+    - type: custom:avarma-aufklapp
+      titel: Wetter
+      avarma_nur_wetter: true
+      cards:
+      - type: weather-forecast
+        entity: weather.avarma_wetter
+        forecast_type: daily
+        name: Wetter
+      - type: weather-forecast
+        entity: weather.avarma_wetter
+        forecast_type: hourly
+        show_current: false
+        name: Stunden-Vorschau
+    - type: custom:avarma-aufklapp
+      titel: Heizung & Status
+      cards:
+      - type: tile
+        entity: sensor.wp_vorlauf_tout
+        name: Vorlauf jetzt (Ist)
+        icon: mdi:radiator
+        color: orange
+      - type: tile
+        entity: sensor.wp_vorlauf_soll_wirksam
+        name: Vorlauf-Ziel (Soll)
+        icon: mdi:thermometer-chevron-up
+      - type: tile
+        entity: sensor.wp_heizkurven_soll_otc
+        name: Heizkurve rechnet
+        icon: mdi:chart-bell-curve-cumulative
+      - type: custom:avarma-aussen-verlauf
+        entity: sensor.wp_aussentemperatur
+        name: Draußen
+        start: 24h
+      - type: tile
+        entity: sensor.wp_zustand
+        name: Wärmepumpe
+        icon: mdi:heat-pump
+    - type: custom:avarma-aufklapp
+      titel: Infos zur Regelung
+      cards:
+      - type: markdown
+        content: |-
+          {% set k = 'sensor.wp_komfort_status' %}Geregelt über **{{ states(k) }}**.{% if is_state_attr(k, 'guenstig_aktiv', true) %}
+
+          🟢 Günstiger Strom aktiv – es kann etwas dauern, bis es wärmer wird.{% endif %}{% if is_state_attr(k, 'nacht_aktiv', true) %}
+
+          🌙 Nachtmodus aktiv.{% endif %}
 - title: Takte & Energie
   path: takte
   icon: mdi:counter
@@ -1491,7 +1556,7 @@ views:
       grid_options:
         columns: full
       avarma_wenn: abtau
-- title: Regelung
+- title: Eigene Regelung
   path: regelung
   icon: mdi:tune-variant
   type: sections
