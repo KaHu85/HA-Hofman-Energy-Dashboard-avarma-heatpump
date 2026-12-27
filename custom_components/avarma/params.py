@@ -273,10 +273,32 @@ P_1525 = {r[0]: r for r in [
     (206, 1, '°C', 0, 70, 'U', G_SYS, 'SG-Ready Warmwasser: Soll', 'WW-Soll bei SG-Ready, 25–70 °C (0 = aus).' + _N25),
 ]}
 FEHLT_1525 = (144, 203, 205, 207)  # P144 laut Tabelle Reserve, P203/P205/P207 entfallen
-# Werkswerte 9 kW ab 15.25 (Hofman-Liste 15.25 lt. Forum; P139–P143 von der ersten 15.25-Anlage, P139 dort von 60 auf 30 s geändert)
+# 9-kW-Werkswerte, die sich ab 15.25 gegenüber 15.18 ändern. Bestätigt durch die offiziellen
+# Hofman-P-Listen 15.25/15.26 (27.12.2026); P139 = 30 s ist ab Werk richtig (drei Anlagen + Liste).
+# Dieser (sparse) Satz dient weiter als „kennen wir für 15.25?“-Menge in coordinator/dashboard.
 WERK_1525 = {52: 26.8, 92: 0, 93: 0, 94: 0.5, 105: 50, 136: 10.0, 18: 0, 34: 0, 66: 0, 137: 0, 138: 0,
              139: 30, 140: 60, 141: 27.5, 142: 29.0, 143: 29.5}
-WERK_1525_ALLE = {18, 34, 66, 137, 138, 139, 140, 141, 142, 143}  # für alle Modelle angenommen, Rest nur 9 kW bekannt
+
+# Vollständige 15.25/15.26-Werkstabelle je Modell (offizielle Hofman-P-Listen, 27.12.2026).
+# Basis = 15.18-9-kW (WERK) mit den obigen 15.25-Änderungen; je Modell nur die Abweichungen davon.
+# Modellabhängig sind in 15.25 noch P26/P38/P39/P42–P45/P60/P61/P64/P69/P86/P92/P93/P94/P96
+# (P95 und P136 sind ab 15.25 für alle Modelle gleich: 3,0 bzw. 10).
+_BASIS_1525 = {**WERK, **WERK_1525}
+_ABW_1525 = {
+    '6 kW':     {39: 358, 42: 11, 43: 13, 44: 15, 45: 90, 60: 60, 61: 6, 92: 0.5, 93: 0.5},
+    '12 kW':    {39: 60, 42: 16, 43: 17.5, 44: 19, 45: 90, 60: 60, 61: 11, 64: 85, 92: 0.5, 93: 0.5},
+    '12 kW-3T': {39: 73, 42: 6, 43: 8, 44: 9, 60: 60, 61: 11, 64: 85, 92: 0.5, 93: 0.5},
+    '16 kW':    {26: 3, 39: 79, 42: 30, 43: 32, 44: 35, 61: 14, 69: 3, 86: 5, 92: 0.5, 93: 0.5},
+    '16 kW-3T': {26: 3, 39: 69, 42: 9, 43: 11, 44: 13, 61: 14, 69: 3, 86: 5, 92: 0.5, 93: 0.5},
+    # P96 steht in der 15.25-Liste für 19 kW-3T als „9“ – außerhalb des sinnvollen Bereichs,
+    # als 0,9 gelesen (= 15.18-Wert); P94 = 2 wie 15.18.
+    '19 kW-3T': {26: 3, 38: 4, 39: 78, 42: 11, 43: 13, 44: 15, 45: 75, 61: 22, 69: 3, 92: 1, 93: 1, 94: 2, 96: 0.9},
+    '22 kW-3T': {26: 3, 39: 78, 42: 20, 43: 22, 44: 24, 61: 22, 69: 3, 92: 0.5, 93: 0.5},
+    # 9 kW-3T und 19 kW gibt es in der 15.25-Liste nicht mehr → 15.18-Abweichungen als Näherung.
+    '9 kW-3T':  _ABW['9 kW-3T'],
+    '19 kW':    _ABW['19 kW'],
+}
+WERK_1525_MODELLE = {n: {**_BASIS_1525, **_ABW_1525.get(n, {})} for n in MODELLE}
 
 
 def ersatz(alt: int) -> dict[int, tuple]:
@@ -305,8 +327,9 @@ def nur_anzeige(alt: int) -> set[int]:
 
 def werk_sw(modell, p, alt: int):
     """Werkseinstellung passend zur WP-Software; None = nicht bekannt bzw. „aus“."""
-    if alt == SW_1525 and p in WERK_1525 and (p in WERK_1525_ALLE or (modell or MODELL_STANDARD) == MODELL_STANDARD):
-        return WERK_1525[p]
+    if alt == SW_1525:
+        t = WERK_1525_MODELLE.get(modell or MODELL_STANDARD, WERK_1525_MODELLE[MODELL_STANDARD])
+        return t.get(p)
     return werk(modell, p)
 
 

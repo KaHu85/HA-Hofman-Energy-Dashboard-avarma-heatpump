@@ -25,6 +25,10 @@ Komplette Einbindung einer **Avarma (Hofman Energy) R290 Monoblock-Wärmepumpe**
 
 > 🤖 **Komplett mit [Claude](https://claude.ai) (Anthropic) erstellt.** Registeranalyse, Home-Assistant-Integration, Dashboard, Display-Nachbau, Parameterliste und diese Anleitung sind im Dialog mit Claude entstanden. Getestet und abgeglichen an der echten Anlage.
 
+### Neu in 1.4.3
+
+- **Werkswerte für 15.25/15.26 jetzt je Leistungsgröße korrekt.** Bisher waren für WP-Software 15.25/15.26 nur die 9-kW-Werkswerte hinterlegt; bei anderen Größen fiel die „Werk"-Spalte teils auf die älteren 15.18-Werte zurück. Mit der offiziellen Hersteller-Parameterliste (15.25/15.26, alle Größen 6–22 kW) stimmen die angezeigten Werkswerte nun für jedes Modell – vor allem Soll-Überhitzung P92/P93/P94 (modellabhängig, meist 0,5 K) sowie P52, P105 und P136 (für alle Größen gleich). Betrifft nur die angezeigten Werkswerte zum Vergleich; es wird nichts an der Wärmepumpe geändert. Für 9 kW ändert sich nichts.
+
 ### Neu in 1.4.2
 
 - **Neues Dashboard „Minimalistische Regelung" (laientauglich):** eine aufgeräumte Seite zum einfachen Bedienen – in der Mitte der aktuelle Ist-Wert, darunter das **Ziel** groß und zentriert, links und rechts die Knöpfe **Kälter** und **Wärmer**. Darunter drei aufklappbare Reiter **Wetter**, **Heizung & Status** und **Infos zur Regelung** (standardmäßig zugeklappt) sowie ein Außentemperatur-Verlauf, umschaltbar auf **24 h / 48 h / 7 Tage / 30 Tage**. Die Seite ist in den Optionen abwählbar.
